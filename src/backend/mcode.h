@@ -46,6 +46,13 @@ typedef struct MLine {
     char *text;
 } MLine;
 
+/* 共有ライブラリから借りる関数 (動的リンク)。got = data の中の 8 バイトの置き場所 */
+typedef struct MImport {
+    char *symbol;
+    char *library;
+    long  got;
+} MImport;
+
 typedef struct MCode {
     MSection  sec[SEC__COUNT];
     MReloc   *relocs;
@@ -57,6 +64,8 @@ typedef struct MCode {
     long      entry;        /* プログラムの始まり (text の中の位置) */
     long      org;          /* OS開発用: 読み込まれる番地 (ORG) */
     int       bits;         /* 64 (将来 16 / 32 も) */
+    MImport  *imports;      /* 動的リンクする関数 (0 個なら静的な実行ファイル) */
+    int       nimports;
 } MCode;
 
 void mcode_init(MCode *m);
@@ -69,6 +78,7 @@ void mcode_align(MCode *m, int sec, long align, unsigned char fill);
 
 void mcode_reloc(MCode *m, long at, long next, int sec, long off);
 void mcode_line(MCode *m, int sec, long off, long len, const char *text);
+void mcode_import(MCode *m, const char *symbol, const char *library, long got);
 
 /*
  * 一覧を文字にする。base[] は各セクションの先頭の番地

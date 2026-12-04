@@ -120,6 +120,8 @@ static const char *gpr_name(int num, int size)
 #define REG_RAX  0
 #define REG_RCX  1
 #define REG_RDX  2
+#define REG_RSP  4
+#define REG_RBP  5
 #define REG_R10  10
 #define REG_R11  11
 
@@ -133,6 +135,7 @@ typedef struct XOp {
     int        high8;
     int        rex8;
     const char *sym;      /* MEM (RIP 相対): 記号名 */
+    long       disp;      /* MEM (土台あり): 変位 */
     long long  imm;       /* IMM: 値 */
     char       text[128]; /* 一覧用の文字 */
 } XOp;
@@ -212,6 +215,25 @@ static XOp xmem_base(int base, int size)
     o.reg = base;
     o.size = size;
     snprintf(o.text, sizeof(o.text), "%s [%s]", size_word(size), gpr_name(base, 8));
+    return o;
+}
+
+/* [rbp + disp] (スタックフレームの中のデータ) */
+static XOp xmem_frame(long disp, int size, const char *name)
+{
+    XOp o;
+
+    memset(&o, 0, sizeof(o));
+    o.kind = XK_MEM;
+    o.reg = REG_RBP;
+    o.disp = disp;
+    o.size = size;
+    if (name != NULL && size)
+        snprintf(o.text, sizeof(o.text), "%s [%s]", size_word(size), name);
+    else if (name != NULL)
+        snprintf(o.text, sizeof(o.text), "[%s]", name);
+    else
+        snprintf(o.text, sizeof(o.text), "%s [rbp%+ld]", size_word(size), disp);
     return o;
 }
 
@@ -406,10 +428,13 @@ static int enc_rm(Enc *e, int size, const unsigned char *opc, int nopc,
         enc_le(e, 0, 4);
     } else {
         rmbits = rm->reg & 7;
-        mod = (rmbits == 5) ? 1 : 0;      /* rbp / r13 は変位 0 を付ける */
+        if (rm->disp == 0 && rmbits != 5) mod = 0;   /* rbp / r13 は変位 0 を付ける */
+        else if (rm->disp >= -128 && rm->disp <= 127) mod = 1;
+        else mod = 2;
         enc_byte(e, (mod << 6) | ((regf & 7) << 3) | rmbits);
         if (rmbits == 4) enc_byte(e, 0x24); /* rsp / r12 は SIB が要る */
-        if (mod == 1) enc_byte(e, 0);
+        if (mod == 1) enc_le(e, rm->disp, 1);
+        if (mod == 2) enc_le(e, rm->disp, 4);
     }
     if (immsize > 0) enc_le(e, imm, immsize);
     return 0;
@@ -427,6 +452,17 @@ static void op_rm(Ctx *c, const char *text, int size, const unsigned char *opc, 
         return;
     }
     commit(c, &e, text);
+}
+
+/* RIP 相対のメモリを使う op_rm (記号名 sym を一時的に指す) */
+static void op_rm_sym(Ctx *c, const char *text, const unsigned char *opc, int regf,
+                      const char *sym, const XOp *m)
+{
+    XOp x = *m;
+
+    x.reg = NO_BASE;
+    x.sym = sym;
+    op_rm(c, text, 0, opc, 1, regf, NULL, &x, 0, 0);
 }
 
 /* 8bit なら base、それ以外は base+1 */
@@ -752,7 +788,8 @@ static int to_x(Ctx *c, const IrOperand *o, XOp *x)
         *x = xreg_info(r);
         return 0;
     case IRO_MEM:
-        *x = xmem_sym(o->sym, o->name, o->aggregate ? 0 : o->bits / 8);
+        if (o->frame) *x = xmem_frame(o->frame_off, o->aggregate ? 0 : o->bits / 8, o->name);
+        else *x = xmem_sym(o->sym, o->name, o->aggregate ? 0 : o->bits / 8);
         return 0;
     case IRO_IMM:
         *x = ximm(o->imm);
@@ -1122,6 +1159,282 @@ static void emit_bytes(Ctx *c, const char *text)
     sb_free(&line);
 }
 
+
+/* ================================================================
+ * ルーチンの入口・出口と呼び出し (段階 5)
+ * ================================================================ */
+
+/* 引数を渡すレジスタ (index 番目、0 から 5) */
+static int param_reg(int conv, int index)
+{
+    static const int sysv[6] = { 7, 6, 2, 1, 8, 9 };      /* rdi rsi rdx rcx r8 r9 */
+    static const int sysc[6] = { 7, 6, 2, 10, 8, 9 };     /* rdi rsi rdx r10 r8 r9 */
+
+    if (index < 0 || index >= 6) return -1;
+    return conv == CC_SYSCALL ? sysc[index] : sysv[index];
+}
+
+static void push_reg(Ctx *c, int num)
+{
+    Enc e;
+    char t[64];
+
+    enc_init(&e);
+    if (num >= 8) enc_byte(&e, 0x41);
+    enc_byte(&e, 0x50 + (num & 7));
+    snprintf(t, sizeof(t), "push %s", gpr_name(num, 8));
+    commit(c, &e, t);
+}
+
+static void pop_reg(Ctx *c, int num)
+{
+    Enc e;
+    char t[64];
+
+    enc_init(&e);
+    if (num >= 8) enc_byte(&e, 0x41);
+    enc_byte(&e, 0x58 + (num & 7));
+    snprintf(t, sizeof(t), "pop %s", gpr_name(num, 8));
+    commit(c, &e, t);
+}
+
+/* rsp を v だけ動かす (add / sub rsp, v) */
+static void adjust_rsp(Ctx *c, int which, long v)
+{
+    XOp rsp = xreg(REG_RSP, 8);
+    XOp imm = ximm(v);
+
+    if (v != 0) x_alu(c, which, &rsp, &imm);
+}
+
+/* Uses のレジスタ番号を調べる (だめなら診断を出して -1) */
+static int uses_reg(Ctx *c, const char *name)
+{
+    const RegInfo *r = reg_find(name);
+
+    if (r == NULL || r->kind != RK_GPR || r->size != 8
+        || r->num == REG_RSP || r->num == REG_RBP) {
+        err(c, DG_BAD_USES, name);
+        return -1;
+    }
+    return r->num;
+}
+
+static XOp item_mem(const IrFrameItem *it, long add, int size)
+{
+    return xmem_frame(it->off + add, size, add == 0 ? it->name : NULL);
+}
+
+/* 入口: フレームを作り、Uses を保存し、ローカルを 0 にし、引数を置き、初期値を書く */
+static void prologue(Ctx *c, const IrFunc *f)
+{
+    int i;
+    long k;
+    const IrFrameItem *it;
+    XOp m;
+    XOp v;
+    XOp r;
+
+    if (f->has_frame) {
+        XOp rbp = xreg(REG_RBP, 8);
+        XOp rsp = xreg(REG_RSP, 8);
+        push_reg(c, REG_RBP);
+        x_mov(c, &rbp, &rsp);
+        adjust_rsp(c, ALU_SUB, f->frame_size);
+    }
+    for (i = 0; i < f->nuses; i++) {
+        int num = uses_reg(c, f->uses[i]);
+        if (num >= 0) push_reg(c, num);
+    }
+    if (!f->has_frame) return;
+
+    /* ローカルの場所を 0 にする */
+    if (f->frame_size > 0 && f->frame_size <= 128) {
+        v = ximm(0);
+        for (k = 8; k <= f->frame_size; k += 8) {
+            m = xmem_frame(-k, 8, NULL);
+            x_mov(c, &m, &v);
+        }
+    } else if (f->frame_size > 128) {
+        XOp r11 = xreg(REG_R11, 8);
+        XOp rbp = xreg(REG_RBP, 8);
+        XOp eight = ximm(8);
+        long top;
+        long here;
+        m = xmem_frame(-f->frame_size, 0, NULL);
+        x_lea(c, &r11, &m);
+        top = c->mc->sec[SEC_TEXT].size;
+        m = xmem_base(REG_R11, 8);
+        v = ximm(0);
+        x_mov(c, &m, &v);
+        x_alu(c, ALU_ADD, &r11, &eight);
+        x_alu(c, ALU_CMP, &r11, &rbp);
+        here = c->mc->sec[SEC_TEXT].size;
+        raw(c, "jne (clear locals)", 2, 0x75, (int)((top - (here + 2)) & 0xff));
+    }
+
+    /* レジスタで来た引数をフレームに置く */
+    for (i = 0; i < f->nitems; i++) {
+        it = &f->items[i];
+        if (it->param < 0 || it->param >= IR_REG_PARAMS || it->bits == 0) continue;
+        r = xreg(param_reg(f->conv, it->param), it->bits / 8);
+        m = item_mem(it, 0, it->bits / 8);
+        x_mov(c, &m, &r);
+    }
+
+    /* 初期値 (0 でない 4 バイトずつ) */
+    for (i = 0; i < f->nitems; i++) {
+        it = &f->items[i];
+        if (it->init == NULL) continue;
+        for (k = 0; k < it->size; ) {
+            int n = (it->size - k >= 4) ? 4 : 1;
+            long long val = 0;
+            int b;
+            for (b = n - 1; b >= 0; b--) val = (val << 8) | it->init[k + b];
+            if (val != 0) {
+                m = item_mem(it, k, n);
+                if (n == 4) snprintf(m.text, sizeof(m.text), "dword [rbp%+ld]", it->off + k);
+                v = ximm(n == 4 ? sext_size(val, 4) : val);
+                x_mov(c, &m, &v);
+            }
+            k += n;
+        }
+    }
+}
+
+/* 出口: 戻り値を rax に入れ、Uses を戻し、フレームを片付けて戻る */
+static void epilogue(Ctx *c, const IrFunc *f, const char *why)
+{
+    int i;
+    char t[64];
+
+    if (f->ret_item >= 0 && f->items[f->ret_item].bits > 0) {
+        const IrFrameItem *it = &f->items[f->ret_item];
+        XOp m = item_mem(it, 0, it->bits / 8);
+        load_ext(c, REG_RAX, &m, it->is_signed);
+    }
+    for (i = f->nuses - 1; i >= 0; i--) {
+        const RegInfo *r = reg_find(f->uses[i]);
+        if (r != NULL && r->kind == RK_GPR && r->size == 8
+            && r->num != REG_RSP && r->num != REG_RBP) pop_reg(c, r->num);
+    }
+    if (f->has_frame) raw(c, "leave", 1, 0xC9);
+    snprintf(t, sizeof(t), "ret%s%s", why ? "    ; " : "", why ? why : "");
+    raw(c, t, 1, 0xC3);
+}
+
+/* 引数を 1 つスタックに積む (64bit に広げて) */
+static void push_arg(Ctx *c, const IrOperand *o)
+{
+    XOp x;
+    XOp r11 = xreg(REG_R11, 8);
+    Enc e;
+    char t[300];
+    unsigned char opc;
+
+    if (o->kind == IRO_MEM && o->aggregate) {
+        /* 配列・構造体・文字列はアドレスを渡す */
+        if (o->frame) x = xmem_frame(o->frame_off, 0, o->name);
+        else x = xmem_sym(o->sym, o->name, 0);
+        x_lea(c, &r11, &x);
+        push_reg(c, REG_R11);
+        return;
+    }
+    if (to_x(c, o, &x) != 0 || !need_gpr(c, &x)) return;
+    if (x.kind == XK_IMM && fits_s32(x.imm)) {
+        enc_init(&e);
+        if (fits_s8(x.imm)) { enc_byte(&e, 0x6A); enc_le(&e, x.imm, 1); }
+        else { enc_byte(&e, 0x68); enc_le(&e, x.imm, 4); }
+        snprintf(t, sizeof(t), "push qword %lld", x.imm);
+        commit(c, &e, t);
+        return;
+    }
+    if (x.kind == XK_REG && x.size == 8) {
+        push_reg(c, x.reg);
+        return;
+    }
+    if (x.kind == XK_MEM && x.size == 8) {
+        text2(t, sizeof(t), "push", &x, NULL);
+        opc = 0xFF;
+        op_rm(c, t, 0, &opc, 1, 6, NULL, &x, 0, 0);
+        return;
+    }
+    load_ext(c, REG_R11, &x, o->kind == IRO_MEM ? o->is_signed : 0);
+    push_reg(c, REG_R11);
+}
+
+/*
+ * ルーチン・外部ルーチンの呼び出し (System V ABI)
+ *   1. (外部ルーチンなら) rsp を 16 の倍数にそろえ、元の rsp を覚えておく
+ *   2. 引数を後ろから順にスタックに積み、前の 6 個をレジスタに取り出す
+ *      (残りはそのままスタックで渡す)
+ *   3. call して、スタックの引数を片付ける
+ *   4. 戻り値 (rax) を入れ先に書く
+ */
+static void call_with_args(Ctx *c, const IrInsn *in)
+{
+    const IrCall *k = &in->call;
+    int is_ext = (in->op == OP_CALL_EXTERN);
+    int nreg;
+    int nstack;
+    long pad;
+    int i;
+    XOp x;
+
+    nreg = k->nargs < IR_REG_PARAMS ? k->nargs : IR_REG_PARAMS;
+    nstack = k->nargs - nreg;
+    pad = (nstack % 2) ? 8 : 0;
+
+    if (is_ext) {
+        XOp r11 = xreg(REG_R11, 8);
+        XOp rsp = xreg(REG_RSP, 8);
+        XOp m16 = ximm(-16);
+        x_mov(c, &r11, &rsp);
+        x_alu(c, ALU_AND, &rsp, &m16);
+        adjust_rsp(c, ALU_SUB, 8);
+        push_reg(c, REG_R11);
+    }
+    adjust_rsp(c, ALU_SUB, pad);
+    for (i = k->nargs - 1; i >= 0; i--) push_arg(c, &k->args[i]);
+    for (i = 0; i < nreg; i++) pop_reg(c, param_reg(k->conv, i));
+    if (k->variadic) {
+        XOp eax = xreg(REG_RAX, 4);
+        x_alu(c, ALU_XOR, &eax, &eax);
+    }
+
+    if (is_ext) {
+        char sym[300];
+        char t[300];
+        snprintf(sym, sizeof(sym), "got:%s", in->opr[0].sym);
+        x = xmem_sym(sym, NULL, 8);
+        snprintf(x.text, sizeof(x.text), "[%s@GOT]", in->opr[0].sym);
+        snprintf(t, sizeof(t), "call qword [%s]    ; %s", in->opr[0].sym,
+                 in->opr[0].name ? in->opr[0].name : "");
+        {
+            unsigned char opc = 0xFF;   /* FF /2 = call r/m64 */
+            op_rm_sym(c, t, &opc, 2, sym, &x);
+        }
+    } else {
+        unsigned char opc = 0xE8;
+        x_rel(c, "call", &opc, 1, in->opr[0].sym, in->opr[0].name);
+    }
+
+    adjust_rsp(c, ALU_ADD, 8L * nstack + pad);
+    if (is_ext) raw(c, "pop rsp", 1, 0x5C);
+
+    /* 戻り値 */
+    if (in->opr[1].kind != IRO_NONE && k->ret_bits > 0) {
+        int rb = k->ret_bits / 8;
+        if (to_x(c, &in->opr[1], &x) != 0 || !need_gpr(c, &x)) return;
+        if (x.size > rb) {
+            XOp rax = xreg(REG_RAX, 8);
+            XOp src = xreg(REG_RAX, rb);
+            x_widen(c, &rax, &src, k->ret_signed);
+        }
+        store(c, &x, REG_RAX);
+    }
+}
+
 static void insn(Ctx *c, const IrInsn *in)
 {
     const IrOperand *oa = &in->opr[0];
@@ -1210,7 +1523,8 @@ static void insn(Ctx *c, const IrInsn *in)
     case OP_ADDR:
         if (to_x(c, oa, &a) != 0) break;
         if (!need_gpr(c, &a) || !need64(c, &a, oa)) break;
-        b = xmem_sym(ob->sym, ob->name, 0);
+        if (ob->frame) b = xmem_frame(ob->frame_off, 0, ob->name);
+        else b = xmem_sym(ob->sym, ob->name, 0);
         if (a.kind == XK_REG) {
             x_lea(c, &a, &b);
         } else {
@@ -1270,12 +1584,12 @@ static void insn(Ctx *c, const IrInsn *in)
     }
     case OP_JMP:  jump(c, 0, oa); break;
     case OP_CALL: jump(c, 1, oa); break;
-    case OP_RET:  raw(c, "ret", 1, 0xC3); break;
+    case OP_RET:  epilogue(c, c->func, NULL); break;
     case OP_PUSH: push_pop(c, 1, oa); break;
     case OP_POP:  push_pop(c, 0, oa); break;
     case OP_CALL_ROUTINE:
-        opc[0] = 0xE8;
-        x_rel(c, "call", opc, 1, oa->sym, oa->name);
+    case OP_CALL_EXTERN:
+        call_with_args(c, in);
         break;
     case OP_SYSCALL:
         if (oa->kind == IRO_IMM) {
@@ -1344,6 +1658,50 @@ static void data_items(Ctx *c, int irs, int sec)
     }
 }
 
+/*
+ * 外部ルーチンの置き場所 (GOT) を data に取る。実行時に動的リンカが番地を書き込む。
+ * libc を使うときは終わりに libc の exit を呼ぶので、exit も借りる。
+ * exit を借りたら 1 を返す。
+ */
+static int got_slot(Ctx *c, const char *symbol, const char *library)
+{
+    long off;
+    char name[300];
+    char t[300];
+
+    mcode_align(c->mc, SEC_DATA, 8, 0);
+    off = c->mc->sec[SEC_DATA].size;
+    mcode_put(c->mc, SEC_DATA, NULL, 8);
+    snprintf(name, sizeof(name), "got:%s", symbol);
+    sym_define(c, name, SEC_DATA, off);
+    mcode_import(c->mc, symbol, library, off);
+    snprintf(t, sizeof(t), "GOT %s (%s)", symbol, library);
+    mcode_line(c->mc, SEC_DATA, off, 8, t);
+    return 0;
+}
+
+static int got_slots(Ctx *c)
+{
+    int i;
+    int libc;
+    int has_exit;
+    const IrImport *im;
+
+    libc = 0;
+    has_exit = 0;
+    for (i = 0; i < c->prog->nimports; i++) {
+        im = &c->prog->imports[i];
+        got_slot(c, im->symbol, im->library);
+        if (strcmp(im->library, "libc.so.6") == 0) libc = 1;
+        if (strcmp(im->symbol, "exit") == 0) has_exit = 1;
+    }
+    if (libc && !has_exit) {
+        got_slot(c, "exit", "libc.so.6");
+        has_exit = 1;
+    }
+    return libc && has_exit;
+}
+
 /* ================================================================
  * 入口
  * ================================================================ */
@@ -1355,8 +1713,10 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
     int j;
     const IrFunc *f;
     int is_bin;
+    int has_exit;
     const Sym *s;
     char t[300];
+    const IrFunc *ef;
 
     memset(&c, 0, sizeof(c));
     c.prog = prog;
@@ -1366,6 +1726,7 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
 
     /* データの場所を先に決める */
     data_items(&c, IRS_DATA, SEC_DATA);
+    has_exit = got_slots(&c);
     data_items(&c, IRS_RODATA, SEC_RODATA);
     data_items(&c, IRS_BSS, SEC_BSS);
 
@@ -1378,13 +1739,25 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
         unsigned char opc = 0xE8;
 
         note(&c, "_start:    ; program start", NULL, NULL);
+        ef = NULL;
         if (prog->entry_sym != NULL) {
-            const char *ename = NULL;
             for (j = 0; j < prog->nfuncs; j++)
-                if (strcmp(prog->funcs[j].sym, prog->entry_sym) == 0) ename = prog->funcs[j].name;
-            x_rel(&c, "call", &opc, 1, prog->entry_sym, ename);
+                if (strcmp(prog->funcs[j].sym, prog->entry_sym) == 0) ef = &prog->funcs[j];
+            x_rel(&c, "call", &opc, 1, prog->entry_sym, ef ? ef->name : NULL);
         }
-        x_alu(&c, ALU_XOR, &edi, &edi);
+        /* 始まりのルーチンに戻り値があれば、それを終了コードにする */
+        if (ef != NULL && ef->ret_item >= 0 && ef->items[ef->ret_item].bits > 0) {
+            XOp eax2 = xreg(REG_RAX, 4);
+            x_mov(&c, &edi, &eax2);
+        } else {
+            x_alu(&c, ALU_XOR, &edi, &edi);
+        }
+        if (has_exit) {
+            /* libc の exit: 出力のバッファを書き出してから終わる */
+            XOp m = xmem_sym("got:exit", NULL, 8);
+            unsigned char ff = 0xFF;
+            op_rm_sym(&c, "call qword [exit]    ; libc exit", &ff, 2, "got:exit", &m);
+        }
         x_mov(&c, &eax, &v60);
         raw(&c, "syscall    ; exit(0)", 2, 0x0F, 0x05);
     }
@@ -1409,10 +1782,11 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
         mcode_line(mc, SEC_TEXT, mc->sec[SEC_TEXT].size, 0, t);
         sym_define(&c, f->sym, SEC_TEXT, mc->sec[SEC_TEXT].size);
         note(&c, "%s:", f->name, NULL);
+        prologue(&c, f);
         for (j = 0; j < f->n; j++) insn(&c, &f->insns[j]);
         /* 最後まで来たら戻る (次のルーチンに落ちていかないように) */
         c.in = NULL;
-        raw(&c, "ret    ; end of routine", 1, 0xC3);
+        epilogue(&c, f, "end of routine");
     }
     c.func = NULL;
     c.in = NULL;

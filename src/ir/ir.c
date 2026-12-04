@@ -18,6 +18,7 @@
 
 static void operand_free(IrOperand *o)
 {
+    if (o == NULL) return;
     free(o->sym);
     free(o->name);
     free(o->text);
@@ -38,13 +39,30 @@ void ir_free(IrProgram *prog)
     }
     for (i = 0; i < prog->nfuncs; i++) {
         IrFunc *f = &prog->funcs[i];
-        for (j = 0; j < f->n; j++)
-            for (k = 0; k < CHIP_MAX_OPERANDS; k++) operand_free(&f->insns[j].opr[k]);
+        for (j = 0; j < f->n; j++) {
+            IrInsn *in = &f->insns[j];
+            for (k = 0; k < CHIP_MAX_OPERANDS; k++) operand_free(&in->opr[k]);
+            for (k = 0; k < in->call.nargs; k++) operand_free(&in->call.args[k]);
+            free(in->call.args);
+        }
         free(f->insns);
+        for (j = 0; j < f->nitems; j++) {
+            free(f->items[j].id);
+            free(f->items[j].name);
+            free(f->items[j].init);
+        }
+        free(f->items);
+        for (j = 0; j < f->nuses; j++) free(f->uses[j]);
+        free(f->uses);
         free(f->sym);
         free(f->name);
         free(f->routine_id);
     }
+    for (i = 0; i < prog->nimports; i++) {
+        free(prog->imports[i].symbol);
+        free(prog->imports[i].library);
+    }
+    free(prog->imports);
     free(prog->data);
     free(prog->funcs);
     free(prog->name);
@@ -140,74 +158,109 @@ static int parse_bytes(const char *s, unsigned char **out, long *len)
     return 0;
 }
 
-static void build_data(const Project *p, IrProgram *prog, DiagList *dl)
+/*
+ * データ 1 つ分の大きさ・境界・初期値を x に入れる。
+ * 初期値が読めないなどの問題があれば診断を足して -1。
+ */
+static int make_data(const Project *p, const DataItem *d, IrData *x, DiagList *dl)
 {
-    int i;
     long size;
     long align;
     char err[256];
-    const DataItem *d;
-    IrData *x;
     int aggregate;
+
+    memset(x, 0, sizeof(*x));
+    if (project_type_layout(p, &d->type, &size, &align, err, 256) != 0) return -1;
+    aggregate = (d->type.ndims > 0 || d->type.base == TY_STRUCT);
+    x->sym = make_sym("d_", d->id);
+    x->name = xstrdup(d->name);
+    x->id = xstrdup(d->id);
+    x->align = align;
+    x->size = size;
+    x->bytes = NULL;
+
+    if (d->kind == DK_STRING || d->kind == DK_BYTES) {
+        /* 文字列・バイト列: 配列でなければ初期値の長さちょうど */
+        unsigned char *b;
+        long len;
+        if (d->kind == DK_STRING) {
+            len = (long)strlen(d->init ? d->init : "");
+            b = (unsigned char *)xstrdup(d->init ? d->init : "");
+        } else if (parse_bytes(d->init ? d->init : "", &b, &len) != 0) {
+            diag_add(dl, DG_BAD_INIT, NULL, -1, d->name);
+            x->section = IRS_BSS;
+            return -1;
+        }
+        if (d->type.ndims == 0) {
+            size = len;
+            x->align = 1;
+        } else if (len > size) {
+            diag_add(dl, DG_INIT_TOO_LONG, NULL, -1, d->name);
+            free(b);
+            x->section = IRS_BSS;
+            return -1;
+        }
+        x->size = size;
+        x->section = IRS_DATA;
+        x->bytes = (unsigned char *)xcalloc((size_t)(size + 1), 1);
+        memcpy(x->bytes, b, (size_t)len);
+        free(b);
+        return 0;
+    }
+
+    /* 変数・定数 */
+    x->section = (d->kind == DK_CONST) ? IRS_RODATA : IRS_BSS;
+    if (d->init != NULL && d->init[0] != '\0') {
+        long long v;
+        if (parse_number(d->init, &v) != 0
+            || (aggregate && v != 0)
+            || (!aggregate && !fits(v, d->type.bits))) {
+            diag_add(dl, DG_BAD_INIT, NULL, -1, d->name);
+            return -1;
+        }
+        x->bytes = (unsigned char *)xcalloc((size_t)size, 1);
+        if (!aggregate) put_le(x->bytes, v, (int)size);
+        if (x->section == IRS_BSS) x->section = IRS_DATA;
+    } else if (x->section == IRS_RODATA) {
+        x->bytes = (unsigned char *)xcalloc((size_t)size, 1);
+    }
+    return 0;
+}
+
+static void irdata_free(IrData *x)
+{
+    free(x->sym);
+    free(x->name);
+    free(x->id);
+    free(x->bytes);
+    memset(x, 0, sizeof(*x));
+}
+
+/* ルーチンがスタックフレームを使うか (オリジナルの規約は使わない) */
+static int routine_uses_frame(const Routine *r)
+{
+    return r != NULL && r->conv != CC_ORIGINAL;
+}
+
+/* データをスタックフレームに置くか (フレームを使うルーチンのデータで、定数でないもの) */
+static int data_in_frame(const Project *p, const DataItem *d)
+{
+    if (d == NULL || d->scope != SCOPE_ROUTINE || d->routine_id == NULL) return 0;
+    if (d->kind == DK_CONST && d->role == DROLE_LOCAL) return 0;
+    return routine_uses_frame(project_find_routine(p, d->routine_id));
+}
+
+static void build_data(const Project *p, IrProgram *prog, DiagList *dl)
+{
+    int i;
+    IrData *x;
 
     prog->data = (IrData *)xcalloc((size_t)(p->ndata + 1), sizeof(IrData));
     for (i = 0; i < p->ndata; i++) {
-        d = p->data[i];
-        if (project_type_layout(p, &d->type, &size, &align, err, 256) != 0) continue;
-        aggregate = (d->type.ndims > 0 || d->type.base == TY_STRUCT);
-        x = &prog->data[prog->ndata++];
-        x->sym = make_sym("d_", d->id);
-        x->name = xstrdup(d->name);
-        x->id = xstrdup(d->id);
-        x->align = align;
-        x->size = size;
-        x->bytes = NULL;
-
-        if (d->kind == DK_STRING || d->kind == DK_BYTES) {
-            /* 文字列・バイト列: 配列でなければ初期値の長さちょうど */
-            unsigned char *b;
-            long len;
-            if (d->kind == DK_STRING) {
-                len = (long)strlen(d->init ? d->init : "");
-                b = (unsigned char *)xstrdup(d->init ? d->init : "");
-            } else if (parse_bytes(d->init ? d->init : "", &b, &len) != 0) {
-                diag_add(dl, DG_BAD_INIT, NULL, -1, d->name);
-                x->section = IRS_BSS;
-                continue;
-            }
-            if (d->type.ndims == 0) {
-                size = len;
-                x->align = 1;
-            } else if (len > size) {
-                diag_add(dl, DG_INIT_TOO_LONG, NULL, -1, d->name);
-                free(b);
-                x->section = IRS_BSS;
-                continue;
-            }
-            x->size = size;
-            x->section = IRS_DATA;
-            x->bytes = (unsigned char *)xcalloc((size_t)(size + 1), 1);
-            memcpy(x->bytes, b, (size_t)len);
-            free(b);
-            continue;
-        }
-
-        /* 変数・定数 */
-        x->section = (d->kind == DK_CONST) ? IRS_RODATA : IRS_BSS;
-        if (d->init != NULL && d->init[0] != '\0') {
-            long long v;
-            if (parse_number(d->init, &v) != 0
-                || (aggregate && v != 0)
-                || (!aggregate && !fits(v, d->type.bits))) {
-                diag_add(dl, DG_BAD_INIT, NULL, -1, d->name);
-                continue;
-            }
-            x->bytes = (unsigned char *)xcalloc((size_t)size, 1);
-            if (!aggregate) put_le(x->bytes, v, (int)size);
-            if (x->section == IRS_BSS) x->section = IRS_DATA;
-        } else if (x->section == IRS_RODATA) {
-            x->bytes = (unsigned char *)xcalloc((size_t)size, 1);
-        }
+        if (data_in_frame(p, p->data[i])) continue;
+        x = &prog->data[prog->ndata];
+        if (make_data(p, p->data[i], x, dl) != 0 && x->sym == NULL) continue;
+        prog->ndata++;
     }
 }
 
@@ -231,8 +284,21 @@ static int writes_first(int op)
     return 0;
 }
 
-static void convert_operand(const Project *p, const Operand *o, IrOperand *x)
+/* f のフレームにある識別ID のデータ (無ければ NULL) */
+static const IrFrameItem *frame_item(const IrFunc *f, const char *id)
 {
+    int i;
+
+    if (f == NULL || id == NULL) return NULL;
+    for (i = 0; i < f->nitems; i++)
+        if (strcmp(f->items[i].id, id) == 0) return &f->items[i];
+    return NULL;
+}
+
+static void convert_operand(const Project *p, const IrFunc *f, const Operand *o,
+                            IrOperand *x)
+{
+    const IrFrameItem *fi;
     const DataItem *d;
     const Routine *r;
     const ExtRoutine *e;
@@ -251,6 +317,11 @@ static void convert_operand(const Project *p, const Operand *o, IrOperand *x)
             x->is_signed = d->type.is_signed;
             x->is_const = (d->kind == DK_CONST);
             if (d->kind == DK_STRING || d->kind == DK_BYTES) x->aggregate = 1, x->bits = 0;
+        }
+        fi = frame_item(f, o->ref);
+        if (fi != NULL) {
+            x->frame = 1;
+            x->frame_off = fi->off;
         }
         break;
     case OPK_IMM:
@@ -289,6 +360,11 @@ static void convert_operand(const Project *p, const Operand *o, IrOperand *x)
     }
 }
 
+static int info_is_call(int op)
+{
+    return op == OP_CALL_ROUTINE || op == OP_CALL_EXTERN;
+}
+
 static int app_forbidden(int op)
 {
     switch (op) {
@@ -299,7 +375,201 @@ static int app_forbidden(int op)
     return 0;
 }
 
-static void build_func(const Project *p, const Routine *r, IrFunc *f,
+static long align_up(long v, long a)
+{
+    if (a <= 1) return v;
+    return (v + a - 1) / a * a;
+}
+
+/* 文字列の前後の空白を除いた複製 */
+static char *trim_dup(const char *s, size_t n)
+{
+    char *d;
+
+    while (n > 0 && (*s == ' ' || *s == '\t')) s++, n--;
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+    d = (char *)xmalloc(n + 1);
+    memcpy(d, s, n);
+    d[n] = '\0';
+    return d;
+}
+
+/* Uses (カンマ区切り) を f->uses に分ける */
+static void build_uses(const Routine *r, IrFunc *f)
+{
+    const char *s;
+    const char *e;
+    char *name;
+
+    if (r->uses == NULL) return;
+    s = r->uses;
+    for (;;) {
+        e = strchr(s, ',');
+        if (e == NULL) e = s + strlen(s);
+        name = trim_dup(s, (size_t)(e - s));
+        if (name[0] != '\0') {
+            f->uses = (char **)xrealloc(f->uses, sizeof(char *) * (size_t)(f->nuses + 1));
+            f->uses[f->nuses++] = name;
+        } else {
+            free(name);
+        }
+        if (*e == '\0') break;
+        s = e + 1;
+    }
+}
+
+/*
+ * スタックフレームの配置を決める。
+ *   [rbp + 16 + 8*(i-6)]  7 個目からの引数 (呼ぶ側がスタックに積む)
+ *   [rbp + 8]             戻り番地
+ *   [rbp]                 呼んだ側の rbp
+ *   [rbp - ...]           レジスタで来た引数・戻り値・ローカル (登録順に下へ)
+ */
+static void build_frame(const Project *p, const Routine *r, IrFunc *f, DiagList *dl)
+{
+    int i;
+    int takes;
+    int need_conv_reported;
+    long cur;
+    IrData x;
+    IrFrameItem *it;
+    const DataItem *d;
+    int aggregate;
+
+    f->ret_item = -1;
+    if (!routine_uses_frame(r)) return;
+    takes = routine_takes_args(r);
+    need_conv_reported = 0;
+    cur = 0;
+    f->items = (IrFrameItem *)xcalloc((size_t)(p->ndata + 1), sizeof(IrFrameItem));
+    for (i = 0; i < p->ndata; i++) {
+        d = p->data[i];
+        if (!data_in_frame(p, d) || strcmp(d->routine_id, r->id) != 0) continue;
+        if (d->role != DROLE_LOCAL && !takes && !need_conv_reported) {
+            diag_add(dl, DG_NEED_CONV, r->id, -1, r->name);
+            need_conv_reported = 1;
+        }
+        if (make_data(p, d, &x, dl) != 0) {
+            irdata_free(&x);
+            continue;
+        }
+        aggregate = (d->type.ndims > 0 || d->type.base == TY_STRUCT
+                     || d->kind == DK_STRING || d->kind == DK_BYTES);
+        if (d->role != DROLE_LOCAL && aggregate) diag_add(dl, DG_BAD_PARAM, r->id, -1, d->name);
+
+        it = &f->items[f->nitems++];
+        it->id = xstrdup(d->id);
+        it->name = xstrdup(d->name);
+        it->role = d->role;
+        it->param = (d->role == DROLE_PARAM) ? f->nparams++ : -1;
+        it->size = x.size > 0 ? x.size : 1;
+        it->bits = aggregate ? 0 : d->type.bits;
+        it->is_signed = d->type.is_signed;
+        if (d->role != DROLE_PARAM) {
+            it->init = x.bytes;
+            x.bytes = NULL;
+        }
+        if (d->role == DROLE_RETURN && f->ret_item < 0) f->ret_item = f->nitems - 1;
+        if (it->param >= IR_REG_PARAMS) {
+            it->off = 16 + 8 * (long)(it->param - IR_REG_PARAMS);
+        } else {
+            cur += it->size;
+            cur = align_up(cur, x.align > 1 ? (x.align > 16 ? 16 : x.align) : 1);
+            it->off = -cur;
+        }
+        irdata_free(&x);
+    }
+    f->has_frame = (f->nitems > 0);
+    f->frame_size = align_up(cur, 8);
+    /* 呼び出しの直前に rsp が 16 の倍数になるように (Uses の push の分も入れて) */
+    if (f->has_frame && (f->frame_size + 8 * (long)f->nuses) % 16 != 0) f->frame_size += 8;
+}
+
+static int add_import(IrProgram *prog, const char *symbol, const char *library)
+{
+    int i;
+    IrImport *im;
+
+    for (i = 0; i < prog->nimports; i++)
+        if (strcmp(prog->imports[i].symbol, symbol) == 0) return i;
+    prog->imports = (IrImport *)xrealloc(prog->imports,
+                                         sizeof(IrImport) * (size_t)(prog->nimports + 1));
+    im = &prog->imports[prog->nimports];
+    im->symbol = xstrdup(symbol);
+    im->library = xstrdup(library);
+    return prog->nimports++;
+}
+
+static int type_is_aggregate(const TypeRef *t)
+{
+    return t->ndims > 0 || t->base == TY_STRUCT;
+}
+
+/* 呼び出しの情報 (引数・戻り値・規約) を作る。問題があれば -1 */
+static int build_call(const Project *p, IrProgram *prog, const Routine *r, int line,
+                      const Chip *c, IrFunc *f, IrInsn *in, DiagList *dl)
+{
+    int k;
+    const Routine *callee;
+    const ExtRoutine *e;
+    const DataItem *ret;
+
+    in->call.nargs = c->nargs;
+    in->call.args = (IrOperand *)xcalloc((size_t)(c->nargs + 1), sizeof(IrOperand));
+    for (k = 0; k < c->nargs; k++) convert_operand(p, f, &c->args[k], &in->call.args[k]);
+
+    if (c->op == OP_CALL_ROUTINE) {
+        callee = project_find_routine(p, c->opr[0].ref);
+        if (callee == NULL) return -1;
+        in->call.conv = callee->conv;
+        if (routine_takes_args(callee)) {
+            ret = routine_return(p, callee);
+            if (ret != NULL && !type_is_aggregate(&ret->type) && ret->kind != DK_STRING
+                && ret->kind != DK_BYTES) {
+                in->call.ret_bits = ret->type.bits;
+                in->call.ret_signed = ret->type.is_signed;
+            }
+        }
+        return 0;
+    }
+
+    /* 外部ルーチン */
+    e = project_find_extern(p, c->opr[0].ref);
+    if (e == NULL) return -1;
+    if (p->mode == MODE_OS) {
+        diag_add(dl, DG_EXTERN_IN_OS, r->id, line, e->name);
+        return -1;
+    }
+    if (e->conv != CC_SYSV) {
+        diag_add(dl, DG_EXTERN_CONV, r->id, line, e->name);
+        return -1;
+    }
+    if (e->symbol == NULL || e->symbol[0] == '\0' || e->library == NULL
+        || e->library[0] == '\0') {
+        diag_add(dl, DG_NO_SYMBOL, r->id, line, e->name);
+        return -1;
+    }
+    for (k = 0; k < e->nparams; k++) {
+        if (type_is_aggregate(&e->params[k].type)) {
+            diag_add(dl, DG_BAD_PARAM, r->id, line, e->params[k].name);
+            return -1;
+        }
+    }
+    if (e->has_ret) {
+        if (type_is_aggregate(&e->ret)) {
+            diag_add(dl, DG_BAD_PARAM, r->id, line, e->name);
+            return -1;
+        }
+        in->call.ret_bits = e->ret.bits;
+        in->call.ret_signed = e->ret.is_signed;
+    }
+    in->call.conv = e->conv;
+    in->call.variadic = e->variadic;
+    add_import(prog, e->symbol, e->library);
+    return 0;
+}
+
+static void build_func(const Project *p, IrProgram *prog, const Routine *r, IrFunc *f,
                        DiagList *dl)
 {
     int j;
@@ -314,6 +584,8 @@ static void build_func(const Project *p, const Routine *r, IrFunc *f,
     f->conv = r->conv;
     f->insns = (IrInsn *)xcalloc((size_t)(r->nchips + 1), sizeof(IrInsn));
     f->n = 0;
+    build_uses(r, f);
+    build_frame(p, r, f, dl);
 
     for (j = 0; j < r->nchips; j++) {
         c = &r->chips[j];
@@ -330,27 +602,28 @@ static void build_func(const Project *p, const Routine *r, IrFunc *f,
         in->op = c->op;
         in->cond = c->cond;
         in->line = j;
-        for (k = 0; k < CHIP_MAX_OPERANDS; k++) convert_operand(p, &c->opr[k], &in->opr[k]);
+        for (k = 0; k < CHIP_MAX_OPERANDS; k++) convert_operand(p, f, &c->opr[k], &in->opr[k]);
 
         if (c->op == OP_LABEL) continue;
-        if (c->op == OP_CALL_EXTERN) {
-            diag_add(dl, DG_NOT_YET, r->id, j, op_info((OpCode)c->op)->keyword);
-            continue;
+        if (c->op == OP_CALL_ROUTINE || c->op == OP_CALL_EXTERN) {
+            if (build_call(p, prog, r, j, c, f, in, dl) != 0) continue;
         }
         if (p->mode == MODE_APP && app_forbidden(c->op)) {
             diag_add(dl, DG_NOT_IN_APP, r->id, j, op_info((OpCode)c->op)->keyword);
             continue;
         }
-        /* 書き込み先 */
-        if (writes_first(c->op) && in->opr[0].kind == IRO_MEM && in->opr[0].is_const) {
-            diag_add(dl, DG_WRITE_CONST, r->id, j, in->opr[0].name);
+        /* 書き込み先 (呼び出しでは 2 つ目 = 戻り値の入れ先) */
+        k = info_is_call(c->op) ? 1 : 0;
+        if ((k == 1 || writes_first(c->op))
+            && in->opr[k].kind == IRO_MEM && in->opr[k].is_const) {
+            diag_add(dl, DG_WRITE_CONST, r->id, j, in->opr[k].name);
             continue;
         }
         if (c->op == OP_XCHG && in->opr[1].kind == IRO_MEM && in->opr[1].is_const) {
             diag_add(dl, DG_WRITE_CONST, r->id, j, in->opr[1].name);
             continue;
         }
-        /* 配列・構造体はアドレス取得 (と、ジャンプ・コールの先) 以外では直接使えない */
+        /* 配列・構造体はアドレス取得 (と、呼び出しの引数) 以外では直接使えない */
         for (k = 0; k < CHIP_MAX_OPERANDS; k++) {
             if (in->opr[k].kind != IRO_MEM || !in->opr[k].aggregate) continue;
             if (c->op == OP_ADDR && k == 1) continue;
@@ -376,7 +649,7 @@ int ir_build(const Project *p, IrProgram *prog, DiagList *dl)
 
     prog->funcs = (IrFunc *)xcalloc((size_t)(p->nroutines + 1), sizeof(IrFunc));
     for (i = 0; i < p->nroutines; i++) {
-        build_func(p, p->routines[i], &prog->funcs[prog->nfuncs], dl);
+        build_func(p, prog, p->routines[i], &prog->funcs[prog->nfuncs], dl);
         prog->nfuncs++;
     }
 

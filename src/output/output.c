@@ -63,6 +63,9 @@ static int generate(const Project *p, MCode *mc, long long base[SEC__COUNT],
 static void listing_header(const Project *p, const MCode *mc, const long long base[SEC__COUNT],
                            StrBuf *out)
 {
+    int i;
+    int j;
+
     sb_puts(out, "; Gamer's Programming Soft 1 -- machine code listing\n");
     sb_printf(out, "; project: %s\n", p->name ? p->name : "");
     if (p->mode == MODE_OS)
@@ -70,6 +73,11 @@ static void listing_header(const Project *p, const MCode *mc, const long long ba
     else
         sb_printf(out, "; format:  ELF64 (Linux), entry 0x%llx\n",
                   (unsigned long long)(base[SEC_TEXT] + mc->entry));
+    for (i = 0; i < mc->nimports; i++) {
+        for (j = 0; j < i; j++)
+            if (strcmp(mc->imports[j].library, mc->imports[i].library) == 0) break;
+        if (j == i) sb_printf(out, "; library: %s (dynamic link)\n", mc->imports[i].library);
+    }
     sb_puts(out, "; address   bytes                           instruction\n\n");
 }
 

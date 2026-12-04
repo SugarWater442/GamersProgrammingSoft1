@@ -143,6 +143,24 @@ void chip_display(const Project *p, const Chip *c, StrBuf *out)
         }
         sb_putc(out, *s);
     }
+
+    /* 呼び出し: 「(引数, 引数) → 戻り値の入れ先」 */
+    if (info->flags & OPF_CALL) {
+        int k;
+        sb_putc(out, '(');
+        for (k = 0; k < c->nargs; k++) {
+            if (k > 0) sb_puts(out, ", ");
+            sb_clear(&tmp);
+            operand_display(p, &c->args[k], &tmp);
+            sb_puts(out, tmp.buf);
+        }
+        sb_putc(out, ')');
+        if (c->opr[1].kind != OPK_NONE) {
+            sb_clear(&tmp);
+            operand_display(p, &c->opr[1], &tmp);
+            sb_printf(out, " → %s", tmp.buf);
+        }
+    }
     sb_free(&tmp);
 }
 
@@ -161,8 +179,12 @@ void chip_check_text(const Project *p, int code, const char *id, int arg,
         if ((d = project_find_data(p, id)) != NULL) name = d->name;
         else if ((r = project_find_routine(p, id)) != NULL) name = r->name;
     }
-    if (code == CHK_MISSING_OPERAND || code == CHK_BAD_OPERAND_KIND)
+    if (code == CHK_MISSING_OPERAND || code == CHK_BAD_OPERAND_KIND || code == CHK_BAD_ARG)
         sb_printf(out, tr(key), arg + 1);
+    else if (code == CHK_ARG_COUNT)
+        sb_printf(out, tr(key), arg);
+    else if (code == CHK_NO_RETURN)
+        sb_puts(out, tr(key));
     else
         sb_printf(out, tr(key), name ? name : "");
 }

@@ -500,6 +500,20 @@ static void on_add_routine(GtkButton *b, gpointer data)
     after_add(w, r->id);
 }
 
+static void on_add_extern(GtkButton *b, gpointer data)
+{
+    MainWin *w;
+    ExtRoutine *e;
+
+    (void)b;
+    w = (MainWin *)data;
+    if (default_module(w) == NULL) return;
+    mw_begin_change(w);
+    e = project_add_extern(w->project, tr("default.extern"), default_module(w),
+                           "", "libc.so.6", CC_SYSV);
+    after_add(w, e->id);
+}
+
 static void on_add_file(GtkButton *b, gpointer data)
 {
     MainWin *w;
@@ -557,7 +571,7 @@ static void refresh_title(MainWin *w)
 static void refresh_static_texts(MainWin *w)
 {
     GtkWidget *c;
-    static const char *const keys[] = { "add.routine", "add.data", "add.file" };
+    static const char *const keys[] = { "add.routine", "add.data", "add.extern", "add.file" };
     int i;
 
     gtk_label_set_text(GTK_LABEL(w->sidebar_title), tr("sidebar.title"));
@@ -1202,8 +1216,8 @@ void mainwin_open(GtkApplication *app, Project *project, const char *path)
     GtkWidget *info;
     GtkWidget *msg;
     static const char *const langs[] = { "日本語", "English", NULL };
-    const char *add_labels[3];
-    GCallback add_cbs[3];
+    const char *add_labels[4];
+    GCallback add_cbs[4];
     const char *new_labels[2];
     GCallback new_cbs[2];
 
@@ -1292,11 +1306,13 @@ void mainwin_open(GtkApplication *app, Project *project, const char *path)
     gtk_widget_add_css_class(w->add_menu, "add-button");
     add_labels[0] = tr("add.routine");
     add_labels[1] = tr("add.data");
-    add_labels[2] = tr("add.file");
+    add_labels[2] = tr("add.extern");
+    add_labels[3] = tr("add.file");
     add_cbs[0] = G_CALLBACK(on_add_routine);
     add_cbs[1] = G_CALLBACK(on_add_data);
-    add_cbs[2] = G_CALLBACK(on_add_file);
-    pop = popover_with_buttons(w, &w->add_popover_box, add_labels, add_cbs, 3);
+    add_cbs[2] = G_CALLBACK(on_add_extern);
+    add_cbs[3] = G_CALLBACK(on_add_file);
+    pop = popover_with_buttons(w, &w->add_popover_box, add_labels, add_cbs, 4);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(w->add_menu), pop);
     gtk_box_append(GTK_BOX(side_head), w->add_menu);
     gtk_box_append(GTK_BOX(side), side_head);

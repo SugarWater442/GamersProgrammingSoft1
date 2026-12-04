@@ -80,6 +80,12 @@ void diag_describe(const Diag *d, StrBuf *out)
     case DG_INIT_TOO_LONG: sb_printf(out, "initial value of \"%s\" is too long", a); break;
     case DG_BAD_BYTES:     sb_printf(out, "bad bytes \"%s\"", a); break;
     case DG_NOT_IN_APP:    sb_printf(out, "\"%s\" cannot be used in application mode", a); break;
+    case DG_BAD_PARAM:     sb_printf(out, "argument/return value \"%s\" cannot be an array or struct", a); break;
+    case DG_NEED_CONV:     sb_printf(out, "routine \"%s\" has arguments or a return value; set its calling convention to System V", a); break;
+    case DG_EXTERN_IN_OS:  sb_puts(out, "external routines can be used only for applications on an OS"); break;
+    case DG_EXTERN_CONV:   sb_printf(out, "external routine \"%s\" must use the System V convention", a); break;
+    case DG_BAD_USES:      sb_printf(out, "register %s cannot be listed in Uses", a); break;
+    case DG_NO_SYMBOL:     sb_printf(out, "external routine \"%s\" needs a symbol and a library", a); break;
     case DG_TOO_FAR:       sb_puts(out, "the program is too large (an address is out of reach)"); break;
     case DG_IO:            sb_printf(out, "cannot write %s", a); break;
     case DG_NEED_SAVE:     sb_puts(out, "save the project first"); break;

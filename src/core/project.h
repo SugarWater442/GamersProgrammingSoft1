@@ -174,6 +174,16 @@ StructDef  *project_find_struct(const Project *p, const char *id);
 DataItem   *project_find_data(const Project *p, const char *id);
 Routine    *project_find_routine(const Project *p, const char *id);
 ExtRoutine *project_find_extern(const Project *p, const char *id);
+/*
+ * ルーチンの引数 (role=param のデータ、登録順)。out が NULL なら数だけ返す。
+ * 引数・戻り値を使えるのは呼び出し規約が System V / システムコールのルーチンだけ。
+ */
+int         routine_params(const Project *p, const Routine *r,
+                           const DataItem **out, int max);
+/* ルーチンの戻り値 (role=return のデータ。無ければ NULL) */
+const DataItem *routine_return(const Project *p, const Routine *r);
+/* 引数・戻り値を受け渡す呼び出し規約か */
+int         routine_takes_args(const Routine *r);
 /* 識別ID が何を指しているか (ENT_*) */
 int         project_entity_kind(const Project *p, const char *id);
 

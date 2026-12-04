@@ -11,7 +11,9 @@
  * ゲーマー式普通のプログラミングソフト1号 (Gamer's Programming Soft 1)
  * MIT License
  */
+#include <stdlib.h>
 #include <string.h>
+#include "../core/util.h"
 #include "image.h"
 
 #define PAGE 0x1000LL
@@ -48,33 +50,144 @@ static void put_sec(StrBuf *f, const MSection *s)
     if (s->size > 0 && s->bytes != NULL) sb_putn(f, (const char *)s->bytes, (size_t)s->size);
 }
 
+/* 動的リンクの情報 (外部ルーチンを使うときだけ) */
+#define INTERP "/lib64/ld-linux-x86-64.so.2"
+
+typedef struct DynInfo {
+    StrBuf    str;        /* 文字列表 (.dynstr) */
+    long     *lib_name;   /* 各ライブラリ名の文字列表での位置 */
+    int       nlibs;
+    long     *sym_name;   /* 各関数名の位置 (imports と同じ順) */
+} DynInfo;
+
+static long dynstr_add(DynInfo *d, const char *s)
+{
+    long at = (long)d->str.len;
+
+    sb_putn(&d->str, s, strlen(s) + 1);
+    return at;
+}
+
+static void dyn_build(const MCode *mc, DynInfo *d)
+{
+    int i;
+    int j;
+
+    sb_init(&d->str);
+    sb_putc(&d->str, '\0');
+    d->lib_name = (long *)xcalloc((size_t)mc->nimports + 1, sizeof(long));
+    d->sym_name = (long *)xcalloc((size_t)mc->nimports + 1, sizeof(long));
+    d->nlibs = 0;
+    for (i = 0; i < mc->nimports; i++) {
+        /* 同じライブラリは 1 回だけ */
+        for (j = 0; j < i; j++)
+            if (strcmp(mc->imports[j].library, mc->imports[i].library) == 0) break;
+        if (j == i) d->lib_name[d->nlibs++] = dynstr_add(d, mc->imports[i].library);
+    }
+    for (i = 0; i < mc->nimports; i++) d->sym_name[i] = dynstr_add(d, mc->imports[i].symbol);
+}
+
+static void dyn_free(DynInfo *d)
+{
+    sb_free(&d->str);
+    free(d->lib_name);
+    free(d->sym_name);
+}
+
+static void phdr(StrBuf *f, int type, int flags, long long off, long long vaddr,
+                 long long filesz, long long memsz, long long align)
+{
+    put_le(f, (unsigned long long)type, 4);
+    put_le(f, (unsigned long long)flags, 4);
+    put_le(f, (unsigned long long)off, 8);
+    put_le(f, (unsigned long long)vaddr, 8);
+    put_le(f, (unsigned long long)vaddr, 8);
+    put_le(f, (unsigned long long)filesz, 8);
+    put_le(f, (unsigned long long)memsz, 8);
+    put_le(f, (unsigned long long)align, 8);
+}
+
+static void dyn_entry(StrBuf *f, long long tag, long long val)
+{
+    put_le(f, (unsigned long long)tag, 8);
+    put_le(f, (unsigned long long)val, 8);
+}
+
+/*
+ * 外部ルーチンを使うときの形 (動的リンク):
+ *   ELF ヘッダ、プログラムヘッダ (PHDR, INTERP, LOAD, LOAD, DYNAMIC)
+ *   動的リンカの名前 (INTERP)
+ *   命令・定数
+ *   関数名の表 (dynsym)、文字列表 (dynstr)、ハッシュ表 (hash)、書き込み指示 (rela)
+ *   --- 4096 バイト境界 ---
+ *   動的セクション (dynamic)、データ (GOT を含む)、bss
+ * 動的リンカ (ld-linux) が rela を見て、GOT に関数の番地を書き込んでくれる。
+ */
 int image_elf64(MCode *mc, long long base[SEC__COUNT], StrBuf *file)
 {
     long long hdr;
+    long long off;
+    long long interp_off = 0;
     long long text_off;
     long long ro_off;
+    long long dynsym_off = 0;
+    long long dynstr_off = 0;
+    long long hash_off = 0;
+    long long rela_off = 0;
     long long seg1_end;
     long long data_off;
+    long long dynamic_off = 0;
+    long long data_start;
     long long bss_end;
     int nph;
     int has_rw;
+    int dyn;
+    int ndyn = 0;
+    int nsym;
+    int i;
+    DynInfo d;
 
-    has_rw = mc->sec[SEC_DATA].size > 0 || mc->sec[SEC_BSS].size > 0;
-    nph = has_rw ? 2 : 1;
+    dyn = mc->nimports > 0;
+    has_rw = dyn || mc->sec[SEC_DATA].size > 0 || mc->sec[SEC_BSS].size > 0;
+    nph = dyn ? 5 : (has_rw ? 2 : 1);
+    nsym = mc->nimports + 1;
     hdr = 64 + 56 * nph;
-    text_off = align_up(hdr, 16);
+    off = hdr;
+    if (dyn) {
+        dyn_build(mc, &d);
+        interp_off = off;
+        off += (long long)sizeof(INTERP);
+    }
+    text_off = align_up(off, 16);
     ro_off = align_up(text_off + mc->sec[SEC_TEXT].size, 16);
-    seg1_end = ro_off + mc->sec[SEC_RODATA].size;
+    off = ro_off + mc->sec[SEC_RODATA].size;
+    if (dyn) {
+        dynsym_off = align_up(off, 8);
+        dynstr_off = dynsym_off + 24LL * nsym;
+        hash_off = align_up(dynstr_off + (long long)d.str.len, 8);
+        rela_off = align_up(hash_off + 4LL * (2 + 1 + nsym), 8);
+        off = rela_off + 24LL * mc->nimports;
+        ndyn = d.nlibs + 9;
+    }
+    seg1_end = off;
     data_off = align_up(seg1_end, PAGE);
+    dynamic_off = data_off;
+    data_start = dyn ? align_up(dynamic_off + 16LL * ndyn, 16) : data_off;
 
     base[SEC_TEXT] = ELF_BASE + text_off;
     base[SEC_RODATA] = ELF_BASE + ro_off;
-    base[SEC_DATA] = ELF_BASE + data_off;
+    base[SEC_DATA] = ELF_BASE + data_start;
     base[SEC_BSS] = align_up(base[SEC_DATA] + mc->sec[SEC_DATA].size, 16);
     bss_end = base[SEC_BSS] + mc->sec[SEC_BSS].size;
 
-    if (mcode_apply_relocs(mc, base) != 0) return -1;
-    if (file == NULL) return 0;
+    if (mcode_apply_relocs(mc, base) != 0) {
+        if (dyn) dyn_free(&d);
+        return -1;
+    }
+    if (file == NULL) {
+        if (dyn) dyn_free(&d);
+        return 0;
+    }
 
     /* ---- ELF ヘッダ ---- */
     sb_putn(file, "\x7f" "ELF", 4);
@@ -97,34 +210,76 @@ int image_elf64(MCode *mc, long long base[SEC__COUNT], StrBuf *file)
     put_le(file, 0, 2);          /* e_shnum */
     put_le(file, 0, 2);          /* e_shstrndx */
 
-    /* ---- プログラムヘッダ 1: 命令と定数 (読み + 実行) ---- */
-    put_le(file, 1, 4);          /* PT_LOAD */
-    put_le(file, 5, 4);          /* PF_R | PF_X */
-    put_le(file, 0, 8);          /* p_offset */
-    put_le(file, (unsigned long long)ELF_BASE, 8);   /* p_vaddr */
-    put_le(file, (unsigned long long)ELF_BASE, 8);   /* p_paddr */
-    put_le(file, (unsigned long long)seg1_end, 8);   /* p_filesz */
-    put_le(file, (unsigned long long)seg1_end, 8);   /* p_memsz */
-    put_le(file, (unsigned long long)PAGE, 8);       /* p_align */
-
-    /* ---- プログラムヘッダ 2: データと bss (読み + 書き) ---- */
-    if (has_rw) {
-        put_le(file, 1, 4);
-        put_le(file, 6, 4);      /* PF_R | PF_W */
-        put_le(file, (unsigned long long)data_off, 8);
-        put_le(file, (unsigned long long)base[SEC_DATA], 8);
-        put_le(file, (unsigned long long)base[SEC_DATA], 8);
-        put_le(file, (unsigned long long)mc->sec[SEC_DATA].size, 8);
-        put_le(file, (unsigned long long)(bss_end - base[SEC_DATA]), 8);
-        put_le(file, (unsigned long long)PAGE, 8);
+    /* ---- プログラムヘッダ ---- */
+    if (dyn) {
+        phdr(file, 6, 4, 64, ELF_BASE + 64, 56LL * nph, 56LL * nph, 8);          /* PT_PHDR */
+        phdr(file, 3, 4, interp_off, ELF_BASE + interp_off,
+             (long long)sizeof(INTERP), (long long)sizeof(INTERP), 1);           /* PT_INTERP */
     }
+    /* 命令と定数 (読み + 実行) */
+    phdr(file, 1, 5, 0, ELF_BASE, seg1_end, seg1_end, PAGE);
+    /* データと bss (読み + 書き) */
+    if (has_rw)
+        phdr(file, 1, 6, data_off, ELF_BASE + data_off,
+             data_start - data_off + mc->sec[SEC_DATA].size,
+             bss_end - (ELF_BASE + data_off), PAGE);
+    if (dyn)
+        phdr(file, 2, 6, dynamic_off, ELF_BASE + dynamic_off,
+             16LL * ndyn, 16LL * ndyn, 8);                                       /* PT_DYNAMIC */
 
+    if (dyn) {
+        pad_to(file, interp_off);
+        sb_putn(file, INTERP, sizeof(INTERP));
+    }
     pad_to(file, text_off);
     put_sec(file, &mc->sec[SEC_TEXT]);
     pad_to(file, ro_off);
     put_sec(file, &mc->sec[SEC_RODATA]);
+
+    if (dyn) {
+        /* dynsym: 0 番は空。関数は「大域・関数・未定義」(st_info 0x12) */
+        pad_to(file, dynsym_off);
+        pad_to(file, dynsym_off + 24);
+        for (i = 0; i < mc->nimports; i++) {
+            put_le(file, (unsigned long long)d.sym_name[i], 4);  /* st_name */
+            put_le(file, 0x12, 1);                                 /* st_info */
+            put_le(file, 0, 1);                                    /* st_other */
+            put_le(file, 0, 2);                                    /* st_shndx */
+            put_le(file, 0, 8);                                    /* st_value */
+            put_le(file, 0, 8);                                    /* st_size */
+        }
+        sb_putn(file, d.str.buf, d.str.len);
+        /* hash: 入れ物 1 つ、中身なし (この実行ファイルから他へ見せる関数は無い) */
+        pad_to(file, hash_off);
+        put_le(file, 1, 4);                                        /* nbucket */
+        put_le(file, (unsigned long long)nsym, 4);                 /* nchain */
+        put_le(file, 0, 4);                                        /* bucket[0] */
+        for (i = 0; i < nsym; i++) put_le(file, 0, 4);             /* chain[] */
+        /* rela: GOT に関数の番地を書いてもらう (R_X86_64_GLOB_DAT = 6) */
+        pad_to(file, rela_off);
+        for (i = 0; i < mc->nimports; i++) {
+            put_le(file, (unsigned long long)(base[SEC_DATA] + mc->imports[i].got), 8);
+            put_le(file, ((unsigned long long)(i + 1) << 32) | 6ULL, 8);
+            put_le(file, 0, 8);
+        }
+
+        /* dynamic */
+        pad_to(file, dynamic_off);
+        for (i = 0; i < d.nlibs; i++) dyn_entry(file, 1, d.lib_name[i]);   /* DT_NEEDED */
+        dyn_entry(file, 4, ELF_BASE + hash_off);                          /* DT_HASH */
+        dyn_entry(file, 5, ELF_BASE + dynstr_off);                        /* DT_STRTAB */
+        dyn_entry(file, 6, ELF_BASE + dynsym_off);                        /* DT_SYMTAB */
+        dyn_entry(file, 10, (long long)d.str.len);                        /* DT_STRSZ */
+        dyn_entry(file, 11, 24);                                          /* DT_SYMENT */
+        dyn_entry(file, 7, ELF_BASE + rela_off);                          /* DT_RELA */
+        dyn_entry(file, 8, 24LL * mc->nimports);                          /* DT_RELASZ */
+        dyn_entry(file, 9, 24);                                           /* DT_RELAENT */
+        dyn_entry(file, 0, 0);                                            /* DT_NULL */
+        dyn_free(&d);
+    }
+
     if (mc->sec[SEC_DATA].size > 0) {
-        pad_to(file, data_off);
+        pad_to(file, data_start);
         put_sec(file, &mc->sec[SEC_DATA]);
     }
     return 0;

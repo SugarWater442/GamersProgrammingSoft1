@@ -12,7 +12,7 @@
 - 対象: Linux (Windows では WSL2 の上で動かします)
 - ライセンス: MIT
 
-## 今できること (段階 1〜4)
+## 今できること (段階 1〜5)
 
 - やわらかい緑のテーマのウィンドウ、日本語 / English の切り替え (右上)
 - プロジェクトの新規作成 (OS内のソフト用 / OS開発用)、開く、保存 (`.gps1`)
@@ -46,8 +46,23 @@
   - ルーチンのパネルの「始まり」にチェックを入れたルーチンからプログラムが始まります
     (どれにも入れていなければ一覧の最初のルーチン)。一覧には「▶始まり」と出ます
 
+- **ルーチンの呼び出し・外部ルーチン** (段階 5)
+  - 「ルーチン呼び出し」「外部ルーチン呼び出し」の行では、パネルで**引数**を「＋ 引数を足す」から並べ、
+    「×」で消せます。呼ぶ先の引数の名前と型が横に出ます。**戻り値の入れ先**も選べます
+  - ルーチンの引数・戻り値は、そのルーチンに所属するデータ (スコープ「ルーチン内」) の
+    「役割」を「引数」「戻り値」にして作ります。引数は登録した順です。
+    呼び出し規約を「LinuxAPI 用 (System V ABI)」か「システムコール」にしたルーチンで使えます
+  - ルーチン内のデータ (ローカル・引数・戻り値) は**スタック**に置かれ、呼ぶたびに新しくなります
+    (初期値もそのたびに入ります)。なので再帰呼び出しもできます。
+    呼び出し規約が「オリジナル」のルーチンでは、今までどおり固定の場所に置かれます
+  - 「保存するレジスタ」(Uses) に書いたレジスタ (例: `rbx,r12`) は、入口で保存し、戻るときに元に戻します
+  - 左の「＋」→「外部ルーチンを登録」で、共有ライブラリの関数 (例: libc.so.6 の `printf`) を登録できます。
+    シンボル名・ライブラリ・呼び出し規約 (System V にします)・戻り値・引数・可変長を設定します
+  - 外部ルーチンを使うと、実行ファイルに動的リンクの情報をこのソフトが自分で書きます
+    (ld は使いません)。実行すると Linux の動的リンカがライブラリを読み込みます
+  - 「始まり」のルーチンに戻り値があると、それが終了コードになります
+
 構造体の編集画面はまだありません (サンプルの構造体を表示できます)。
-外部ルーチン (libc など) の呼び出しと、ルーチン内データのスタック配置は段階 5 で作ります。
 
 ### コード生成で知っておくこと
 
@@ -59,8 +74,13 @@
   今は 64 ビットの命令だけを作ります (16 ビットのブートセクタ用の命令は段階 6 で加えます)
 - 間接書き込みに数値をそのまま書くと 8 バイト (qword) 書き込みます。
   1 バイトだけ書くときは `al` などの小さいレジスタを使ってください
-- プログラムは「始まり」のルーチンが終わると、終了コード 0 で終わります。
-  別の終了コードで終わるには `rdi` に値を入れて「システムコール 60」(exit) を使います
+- プログラムは「始まり」のルーチンが終わると、終了コード 0 (戻り値があればその値) で終わります。
+  libc を使うときは libc の `exit` で終わるので、`printf` の出力もきちんと出ます
+- 引数の受け渡し (System V ABI): 1〜6 個目は `rdi rsi rdx rcx r8 r9`
+  (システムコール規約では 4 個目が `r10`)、7 個目からはスタック、戻り値は `rax` です。
+  配列・構造体・文字列のデータを引数にすると、その**アドレス**を渡します
+- C の関数に文字列を渡すときは、最後に 0 が入るように、文字列データの配列の要素数を
+  文字数より 1 つ以上多くしてください (例: `Hello` なら要素数 6 以上)
 
 ### キー操作
 
@@ -152,6 +172,14 @@ make run        # ソフトを起動
 ./build/gps1-build --list samples/hello.gps1   # 機械語の一覧を表示するだけ
 ```
 
+### libc の printf を呼ぶ例
+
+```
+./build/gps1-build --run samples/libc.gps1
+```
+
+「階乗」ルーチン (引数 n、戻り値 答え、再帰) を 1〜10 で呼び、`printf` で `10! = 3628800` などと出します。
+
 ### うまくいかないとき
 
 - `GTK 4 が見つかりません` と出る → 「2. ビルドに使う道具を入れる」をもう一度。
@@ -202,7 +230,7 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
 - Runs on Linux (on Windows, use WSL2)
 - MIT License
 
-## What works now (stages 1 to 4)
+## What works now (stages 1 to 5)
 
 - Soft green window, Japanese / English switch (top right)
 - New project (applications on an OS / OS development), open, save (`.gps1`)
@@ -229,13 +257,30 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
     `out/NAME.bin` (raw binary) for OS development
   - The program starts from the routine marked "Start" in its panel (default: the first routine)
 
-There is no struct editor yet. Calling external routines (libc etc.) and stack-allocated
-routine data come in stage 5.
+- **Calls and external routines** (stage 5)
+  - On "call routine" / "call external routine" lines the panel lists the **arguments**
+    ("+ Add argument", "×" to remove; the callee's parameter names and types are shown)
+    and the **result destination**
+  - A routine's arguments and return value are its own data items (scope "routine") with the
+    role "argument" / "return value", in registration order. They need the System V or syscall convention
+  - Routine data (locals, arguments, return value) lives on the **stack** and is fresh on every call
+    (so recursion works). With the "original" convention it stays in fixed places as before
+  - Registers listed in "saved registers" (Uses, e.g. `rbx,r12`) are saved on entry and restored on return
+  - "+" → "Add external routine" registers a shared library function (e.g. `printf` in libc.so.6):
+    symbol, library, calling convention (System V), return type, arguments, variadic
+  - The executable then gets dynamic link information written by this program itself (no ld)
+  - If the start routine has a return value, it becomes the exit code
+  - Try `./build/gps1-build --run samples/libc.gps1`
+
+There is no struct editor yet.
 
 Code generation notes: `r11` and `r10` are always used as scratch registers; `rax`/`rdx`
 are used by multiply/divide/modulo and `rcx` by shifts with a non-constant count.
 Arrays and structs are accessed through "address" + indirect load/store. Storing an
 immediate through a pointer writes 8 bytes; use a small register such as `al` to write one byte.
+Arguments follow the System V ABI (`rdi rsi rdx rcx r8 r9`, then the stack; `r10` instead of `rcx`
+with the syscall convention); arrays, structs and strings are passed by address. Strings passed to C
+functions need a terminating 0, so make the string array at least one element longer than the text.
 
 ## Requirements
 

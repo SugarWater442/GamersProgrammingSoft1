@@ -42,14 +42,40 @@ typedef struct IrOperand {
     int        is_const;    /* MEM: 定数なら 1 */
     long long  imm;
     char      *text;        /* REG: レジスタ名 / TEXT: 文字列 */
+    int        frame;       /* MEM: スタックフレームの中 (ローカル・引数・戻り値) なら 1 */
+    long       frame_off;   /* MEM: frame のとき、フレームの土台 (rbp) からの位置 */
 } IrOperand;
+
+/* 呼び出し (call_routine / call_extern) の情報 */
+typedef struct IrCall {
+    IrOperand *args;        /* 引数 (data / imm / reg) */
+    int        nargs;
+    int        conv;        /* 呼ばれる側の呼び出し規約 (CC_*) */
+    int        variadic;    /* 可変長引数なら 1 */
+    int        ret_bits;    /* 戻り値の大きさ (0 = 戻り値なし) */
+    int        ret_signed;
+} IrCall;
 
 typedef struct IrInsn {
     int       op;           /* OpCode */
     int       cond;         /* CondCode */
     IrOperand opr[CHIP_MAX_OPERANDS];
+    IrCall    call;         /* OP_CALL_ROUTINE / OP_CALL_EXTERN のとき */
     int       line;         /* 元の行番号 (0 から) */
 } IrInsn;
+
+/* スタックフレームに置くデータ (ローカル・引数・戻り値) */
+typedef struct IrFrameItem {
+    char          *id;
+    char          *name;
+    int            role;     /* DROLE_* */
+    int            param;    /* 引数なら何番目か (0 から)、それ以外は -1 */
+    long           off;      /* 土台 (rbp) からの位置 */
+    long           size;
+    int            bits;     /* 整数なら 8/16/32/64、配列・構造体は 0 */
+    int            is_signed;
+    unsigned char *init;     /* 初期値 (NULL なら 0) */
+} IrFrameItem;
 
 typedef struct IrFunc {
     char   *sym;
@@ -58,6 +84,15 @@ typedef struct IrFunc {
     int     conv;
     IrInsn *insns;
     int     n;
+    /* 入口と出口 */
+    int          has_frame;   /* スタックフレームを作るなら 1 */
+    long         frame_size;  /* 土台より下に取る大きさ (8 の倍数) */
+    IrFrameItem *items;
+    int          nitems;
+    int          nparams;
+    int          ret_item;    /* 戻り値の items の番号 (-1 = なし) */
+    char       **uses;        /* 保存するレジスタの名前 */
+    int          nuses;
 } IrFunc;
 
 typedef struct IrData {
@@ -70,6 +105,12 @@ typedef struct IrData {
     unsigned char *bytes;    /* size バイト (IRS_BSS なら NULL) */
 } IrData;
 
+/* 外部ルーチン (共有ライブラリの関数) */
+typedef struct IrImport {
+    char *symbol;
+    char *library;
+} IrImport;
+
 typedef struct IrProgram {
     int      mode;           /* MODE_* */
     int      target;         /* TARGET_* */
@@ -79,7 +120,12 @@ typedef struct IrProgram {
     IrFunc  *funcs;
     int      nfuncs;
     char    *entry_sym;      /* 始まりのルーチンの記号名 */
+    IrImport *imports;
+    int      nimports;
 } IrProgram;
+
+/* レジスタで渡す引数の数 (System V / システムコール規約。7 個目からはスタック) */
+#define IR_REG_PARAMS 6
 
 /*
  * プロジェクトから中間表現を作る。問題は diags に足す。

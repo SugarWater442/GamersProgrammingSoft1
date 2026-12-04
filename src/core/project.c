@@ -399,6 +399,10 @@ static int chips_refer(const Routine *r, const char *id)
             if (r->chips[j].opr[k].ref != NULL
                 && strcmp(r->chips[j].opr[k].ref, id) == 0) return 1;
         }
+        for (k = 0; k < r->chips[j].nargs; k++) {
+            if (r->chips[j].args[k].ref != NULL
+                && strcmp(r->chips[j].args[k].ref, id) == 0) return 1;
+        }
     }
     return 0;
 }
@@ -865,4 +869,43 @@ int project_validate(const Project *p, StrBuf *out)
                        out, &count);
     }
     return count;
+}
+
+/* ================================================================
+ * 引数と戻り値
+ * ================================================================ */
+
+int routine_takes_args(const Routine *r)
+{
+    return r->conv == CC_SYSV || r->conv == CC_SYSCALL;
+}
+
+int routine_params(const Project *p, const Routine *r, const DataItem **out, int max)
+{
+    int i;
+    int n;
+    const DataItem *d;
+
+    n = 0;
+    for (i = 0; i < p->ndata; i++) {
+        d = p->data[i];
+        if (d->scope != SCOPE_ROUTINE || d->role != DROLE_PARAM || d->routine_id == NULL
+            || strcmp(d->routine_id, r->id) != 0) continue;
+        if (out != NULL && n < max) out[n] = d;
+        n++;
+    }
+    return n;
+}
+
+const DataItem *routine_return(const Project *p, const Routine *r)
+{
+    int i;
+    const DataItem *d;
+
+    for (i = 0; i < p->ndata; i++) {
+        d = p->data[i];
+        if (d->scope == SCOPE_ROUTINE && d->role == DROLE_RETURN && d->routine_id != NULL
+            && strcmp(d->routine_id, r->id) == 0) return d;
+    }
+    return NULL;
 }

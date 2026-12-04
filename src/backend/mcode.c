@@ -26,6 +26,11 @@ void mcode_free(MCode *m)
     for (i = 0; i < m->nlines; i++) free(m->lines[i].text);
     free(m->lines);
     free(m->relocs);
+    for (i = 0; i < m->nimports; i++) {
+        free(m->imports[i].symbol);
+        free(m->imports[i].library);
+    }
+    free(m->imports);
     memset(m, 0, sizeof(*m));
 }
 
@@ -99,6 +104,17 @@ void mcode_line(MCode *m, int sec, long off, long len, const char *text)
     l->off = off;
     l->len = len;
     l->text = xstrdup(text ? text : "");
+}
+
+void mcode_import(MCode *m, const char *symbol, const char *library, long got)
+{
+    MImport *im;
+
+    m->imports = (MImport *)xrealloc(m->imports, sizeof(MImport) * (size_t)(m->nimports + 1));
+    im = &m->imports[m->nimports++];
+    im->symbol = xstrdup(symbol);
+    im->library = xstrdup(library);
+    im->got = got;
 }
 
 int mcode_apply_relocs(MCode *m, const long long base[SEC__COUNT])

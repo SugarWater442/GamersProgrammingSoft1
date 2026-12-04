@@ -553,6 +553,276 @@ static void test_all_ops(void)
     project_free(p);
 }
 
+
+/* ---------------------------------------------------------------- */
+/* 段階 5: 呼び出し規約 */
+
+/* 引数 a, b を足して返すルーチン (System V) */
+#define ADD_ROUTINE \
+    "routine id=00002 name=\"add\" module=00000 scope=global conv=sysv\n" \
+    "chip op=copy a=\"data:00020\" b=\"data:00021\"\n" \
+    "chip op=add a=\"data:00020\" b=\"data:00022\"\n" \
+    "endroutine\n" \
+    "data id=00021 name=\"a\" module=00000 scope=routine routine=00002 role=param kind=var type=s64\n" \
+    "data id=00022 name=\"b\" module=00000 scope=routine routine=00002 role=param kind=var type=s64\n" \
+    "data id=00020 name=\"r\" module=00000 scope=routine routine=00002 role=return kind=var type=s64\n"
+
+/* 8 個 (または 7 個) の引数を 2 進数として並べる: r = p1 p2 p3 ... (s32) */
+static const char *bits_routine(int n, StrBuf *sb)
+{
+    int i;
+
+    sb_clear(sb);
+    sb_puts(sb, "routine id=00003 name=\"bits\" module=00000 scope=global conv=sysv\n");
+    sb_puts(sb, "chip op=copy a=\"data:00030\" b=\"imm:0\"\n");
+    for (i = 0; i < n; i++) {
+        sb_puts(sb, "chip op=shl a=\"data:00030\" b=\"imm:1\"\n");
+        sb_printf(sb, "chip op=add a=\"data:00030\" b=\"data:%05d\"\n", 31 + i);
+    }
+    sb_puts(sb, "endroutine\n");
+    sb_puts(sb, "data id=00030 name=\"r\" module=00000 scope=routine routine=00003 role=return kind=var type=s32\n");
+    for (i = 0; i < n; i++)
+        sb_printf(sb, "data id=%05d name=\"p%d\" module=00000 scope=routine routine=00003 "
+                  "role=param kind=var type=s32\n", 31 + i, i + 1);
+    return sb->buf;
+}
+
+static void test_calls(void)
+{
+    StrBuf sb;
+
+    printf("calls\n");
+    sb_init(&sb);
+
+    /* 引数 2 つ・戻り値 */
+    CHECK(run_exit(NULL,
+        "chip op=call_routine a=\"routine:00002\" b=\"reg:rdi\" arg1=\"imm:30\" arg2=\"imm:12\"\n",
+        ADD_ROUTINE) == 42);
+    /* 戻り値をデータに、引数にデータとレジスタ */
+    CHECK(run_exit(
+        "data id=00010 name=\"x\" module=00000 scope=global kind=var type=s64 init=\"-8\"\n"
+        "data id=00011 name=\"y\" module=00000 scope=global kind=var type=s64\n",
+        "chip op=copy a=\"reg:rbx\" b=\"imm:50\"\n"
+        "chip op=call_routine a=\"routine:00002\" b=\"data:00011\" arg1=\"data:00010\" arg2=\"reg:rbx\"\n"
+        "chip op=copy a=\"reg:rdi\" b=\"data:00011\"\n",
+        ADD_ROUTINE) == 42);
+
+    /* 7 個目からはスタックで渡す (8 個 = 偶数、7 個 = 奇数で詰め物あり) */
+    CHECK(run_exit(NULL,
+        "chip op=call_routine a=\"routine:00003\" b=\"reg:edi\" arg1=\"imm:1\" arg2=\"imm:0\" "
+        "arg3=\"imm:1\" arg4=\"imm:1\" arg5=\"imm:0\" arg6=\"imm:0\" arg7=\"imm:1\" arg8=\"imm:1\"\n",
+        bits_routine(8, &sb)) == 179);
+    CHECK(run_exit(NULL,
+        "chip op=call_routine a=\"routine:00003\" b=\"reg:edi\" arg1=\"imm:1\" arg2=\"imm:0\" "
+        "arg3=\"imm:1\" arg4=\"imm:1\" arg5=\"imm:0\" arg6=\"imm:0\" arg7=\"imm:1\"\n",
+        bits_routine(7, &sb)) == 89);
+
+    /* 再帰 (ローカルがスタックにあるので呼ぶたびに別): 5! = 120 */
+    CHECK(run_exit(NULL,
+        "chip op=call_routine a=\"routine:00004\" b=\"reg:rdi\" arg1=\"imm:5\"\n",
+        "routine id=00004 name=\"fact\" module=00000 scope=global conv=sysv\n"
+        "chip op=copy a=\"data:00040\" b=\"imm:1\"\n"
+        "chip op=cmp a=\"data:00041\" b=\"imm:1\"\n"
+        "chip op=jcc cond=le_u a=\"label:00045\"\n"
+        "chip op=copy a=\"data:00042\" b=\"data:00041\"\n"
+        "chip op=sub a=\"data:00042\" b=\"imm:1\"\n"
+        "chip op=call_routine a=\"routine:00004\" b=\"data:00040\" arg1=\"data:00042\"\n"
+        "chip op=mul_u a=\"data:00040\" b=\"data:00041\"\n"
+        "chip op=label a=\"label:00045\" b=\"text:done\"\n"
+        "chip op=ret\n"
+        "endroutine\n"
+        "data id=00041 name=\"n\" module=00000 scope=routine routine=00004 role=param kind=var type=u64\n"
+        "data id=00040 name=\"r\" module=00000 scope=routine routine=00004 role=return kind=var type=u64\n"
+        "data id=00042 name=\"t\" module=00000 scope=routine routine=00004 role=local kind=var type=u64\n")
+        == 120);
+
+    /* Uses: 呼ばれた側が rbx・r12 を壊しても元に戻る */
+    CHECK(run_exit(NULL,
+        "chip op=copy a=\"reg:rbx\" b=\"imm:5\"\n"
+        "chip op=copy a=\"reg:r12\" b=\"imm:7\"\n"
+        "chip op=call_routine a=\"routine:00005\"\n"
+        "chip op=copy a=\"reg:rdi\" b=\"reg:rbx\"\n"
+        "chip op=add a=\"reg:rdi\" b=\"reg:r12\"\n",
+        "routine id=00005 name=\"clobber\" module=00000 scope=global conv=none uses=\"rbx, r12\"\n"
+        "chip op=copy a=\"reg:rbx\" b=\"imm:100\"\n"
+        "chip op=copy a=\"reg:r12\" b=\"imm:100\"\n"
+        "endroutine\n") == 12);
+
+    /* ローカルの初期値は呼ぶたびに入る (40 + 2 を 2 回呼んでも 42) */
+    CHECK(run_exit(NULL,
+        "chip op=call_routine a=\"routine:00006\" b=\"reg:rdi\"\n"
+        "chip op=call_routine a=\"routine:00006\" b=\"reg:rdi\"\n",
+        "routine id=00006 name=\"f\" module=00000 scope=global conv=sysv\n"
+        "chip op=add a=\"data:00061\" b=\"imm:2\"\n"
+        "chip op=copy a=\"data:00060\" b=\"data:00061\"\n"
+        "endroutine\n"
+        "data id=00060 name=\"r\" module=00000 scope=routine routine=00006 role=return kind=var type=s32\n"
+        "data id=00061 name=\"v\" module=00000 scope=routine routine=00006 role=local kind=var type=s32 init=\"40\"\n")
+        == 42);
+
+    /* 戻り値の符号拡張: s8 の -1 を s64 に入れて +43 = 42 */
+    CHECK(run_exit(
+        "data id=00010 name=\"y\" module=00000 scope=global kind=var type=s64\n",
+        "chip op=call_routine a=\"routine:00007\" b=\"data:00010\"\n"
+        "chip op=copy a=\"reg:rdi\" b=\"data:00010\"\n"
+        "chip op=add a=\"reg:rdi\" b=\"imm:43\"\n",
+        "routine id=00007 name=\"m1\" module=00000 scope=global conv=sysv\n"
+        "endroutine\n"
+        "data id=00070 name=\"r\" module=00000 scope=routine routine=00007 role=return kind=var type=s8 init=\"-1\"\n")
+        == 42);
+
+    /* 大きなローカル (128 バイトより大) も毎回 0 になる */
+    CHECK(run_exit(NULL,
+        "chip op=call_routine a=\"routine:00008\"\n"
+        "chip op=call_routine a=\"routine:00009\" b=\"reg:rdi\"\n",
+        "routine id=00008 name=\"dirty\" module=00000 scope=global conv=none\n"
+        "chip op=addr a=\"reg:rax\" b=\"data:00080\"\n"
+        "chip op=add a=\"reg:rax\" b=\"imm:160\"\n"
+        "chip op=store_ind a=\"reg:rax\" b=\"imm:-1\"\n"
+        "endroutine\n"
+        "routine id=00009 name=\"read\" module=00000 scope=global conv=sysv\n"
+        "chip op=addr a=\"reg:rax\" b=\"data:00090\"\n"
+        "chip op=add a=\"reg:rax\" b=\"imm:160\"\n"
+        "chip op=load_ind a=\"data:00091\" b=\"reg:rax\"\n"
+        "endroutine\n"
+        "data id=00080 name=\"arr\" module=00000 scope=routine routine=00008 role=local kind=var type=u64 dims=30\n"
+        "data id=00090 name=\"arr\" module=00000 scope=routine routine=00009 role=local kind=var type=u64 dims=30\n"
+        "data id=00091 name=\"r\" module=00000 scope=routine routine=00009 role=return kind=var type=u64\n")
+        == 0);
+
+    /* ローカルの文字列を write で出す */
+    {
+        Project *p = make_project(MODE_APP, NULL,
+            "chip op=call_routine a=\"routine:00002\"\n",
+            "routine id=00002 name=\"say\" module=00000 scope=global conv=none\n"
+            "chip op=copy a=\"reg:rdi\" b=\"imm:1\"\n"
+            "chip op=addr a=\"reg:rsi\" b=\"data:00020\"\n"
+            "chip op=copy a=\"reg:rdx\" b=\"imm:9\"\n"
+            "chip op=syscall a=\"imm:1\"\n"
+            "endroutine\n"
+            "data id=00020 name=\"s\" module=00000 scope=routine routine=00002 role=local kind=string type=u8 dims=12 init=\"on stack\\n\"\n");
+        StrBuf out;
+        CHECK(p != NULL);
+        if (p != NULL) {
+            sb_init(&out);
+            CHECK(build_and_run(p, &out) == 0);
+            CHECK(out.buf != NULL && strcmp(out.buf, "on stack\n") == 0);
+            sb_free(&out);
+            project_free(p);
+        }
+    }
+    sb_free(&sb);
+}
+
+/* libc の関数を呼ぶ (動的リンク) */
+static void test_extern(void)
+{
+    Project *p;
+    StrBuf out;
+    char path[512];
+    char err[256];
+
+    printf("extern (libc)\n");
+    p = make_project(MODE_APP,
+        "data id=00010 name=\"msg\" module=00000 scope=global kind=string type=u8 dims=16 init=\"hello libc\"\n"
+        "data id=00011 name=\"fmt\" module=00000 scope=global kind=string type=u8 dims=32 init=\"%d + %d = %ld\\n\"\n"
+        "data id=00012 name=\"x\" module=00000 scope=global kind=var type=s64 init=\"42\"\n"
+        "data id=00013 name=\"n\" module=00000 scope=global kind=var type=s32\n",
+        "chip op=call_extern a=\"extern:00020\" b=\"data:00013\" arg1=\"data:00010\"\n"
+        "chip op=call_extern a=\"extern:00021\" arg1=\"data:00011\" arg2=\"imm:40\" arg3=\"imm:2\" arg4=\"data:00012\"\n"
+        "chip op=ret\n",
+        "extern id=00020 name=\"puts\" module=00000 symbol=\"puts\" library=\"libc.so.6\" conv=sysv ret=s32\n"
+        "  param name=\"s\" type=u64\n"
+        "endextern\n"
+        "extern id=00021 name=\"printf\" module=00000 symbol=\"printf\" library=\"libc.so.6\" conv=sysv variadic=1 ret=s32\n"
+        "  param name=\"format\" type=u64\n"
+        "endextern\n");
+    CHECK(p != NULL);
+    if (p != NULL) {
+        sb_init(&out);
+        CHECK(build_and_run(p, &out) == 0);
+        CHECK(out.buf != NULL && strcmp(out.buf, "hello libc\n40 + 2 = 42\n") == 0);
+        if (out.buf && strcmp(out.buf, "hello libc\n40 + 2 = 42\n") != 0) printf("  out=[%s]\n", out.buf);
+        sb_free(&out);
+        project_free(p);
+    }
+
+    /* 始まりのルーチンの戻り値が終了コードになる */
+    p = make_project(MODE_APP, NULL, "",
+        "routine id=00002 name=\"seven\" module=00000 scope=global conv=sysv\n"
+        "endroutine\n"
+        "data id=00030 name=\"r\" module=00000 scope=routine routine=00002 role=return kind=var type=s32 init=\"7\"\n");
+    if (p != NULL) {
+        free(p->entry_id);
+        p->entry_id = xstrdup("00002");
+        CHECK(build_and_run(p, NULL) == 7);
+        project_free(p);
+    }
+
+    /* サンプル */
+    snprintf(path, sizeof(path), "%s/samples/libc.gps1", g_srcdir);
+    p = project_load(path, err, sizeof(err));
+    CHECK(p != NULL);
+    if (p == NULL) { printf("  %s\n", err); return; }
+    sb_init(&out);
+    CHECK(build_and_run(p, &out) == 0);
+    CHECK(out.buf != NULL && strstr(out.buf, "10! = 3628800") != NULL);
+    if (out.buf && strstr(out.buf, "10! = 3628800") == NULL) printf("  out=[%s]\n", out.buf);
+    sb_free(&out);
+    project_free(p);
+}
+
+static void test_call_diags(void)
+{
+    printf("call diags\n");
+    CHECK(first_diag(MODE_OS, NULL,
+        "chip op=call_extern a=\"extern:00020\"\n"
+        "endroutine\n"
+        "extern id=00020 name=\"f\" module=00000 symbol=\"f\" library=\"libc.so.6\" conv=sysv\n"
+        "endextern\n"
+        "routine id=00002 name=\"x\" module=00000 scope=global conv=none\n") == DG_EXTERN_IN_OS);
+    CHECK(first_diag(MODE_APP, NULL,
+        "chip op=call_extern a=\"extern:00020\"\n"
+        "endroutine\n"
+        "extern id=00020 name=\"f\" module=00000 symbol=\"f\" library=\"libc.so.6\" conv=unknown\n"
+        "endextern\n"
+        "routine id=00002 name=\"x\" module=00000 scope=global conv=none\n") == DG_EXTERN_CONV);
+    CHECK(first_diag(MODE_APP, NULL,
+        "chip op=call_extern a=\"extern:00020\"\n"
+        "endroutine\n"
+        "extern id=00020 name=\"f\" module=00000 symbol=\"\" library=\"libc.so.6\" conv=sysv\n"
+        "endextern\n"
+        "routine id=00002 name=\"x\" module=00000 scope=global conv=none\n") == DG_NO_SYMBOL);
+    CHECK(first_diag(MODE_APP,
+        "data id=00010 name=\"p\" module=00000 scope=routine routine=00001 role=param kind=var type=s32\n",
+        "chip op=ret\n") == DG_NEED_CONV);
+    CHECK(first_diag(MODE_APP,
+        "data id=00010 name=\"p\" module=00000 scope=routine routine=00002 role=param kind=var type=s32 dims=4\n",
+        "chip op=ret\n"
+        "endroutine\n"
+        "routine id=00002 name=\"x\" module=00000 scope=global conv=sysv\n") == DG_BAD_PARAM);
+    {
+        Project *p = make_project(MODE_APP, NULL, "chip op=ret\n", NULL);
+        if (p != NULL) {
+            StrBuf sb;
+            DiagList dl;
+            p->routines[0]->uses = xstrdup("rbx, rsp");
+            sb_init(&sb);
+            diag_init(&dl);
+            generate_listing(p, &sb, &dl);
+            CHECK(dl.n > 0 && dl.items[0].code == DG_BAD_USES);
+            sb_free(&sb);
+            diag_free(&dl);
+            project_free(p);
+        }
+    }
+    /* 引数の数が違う */
+    CHECK(first_diag(MODE_APP, NULL,
+        "chip op=call_routine a=\"routine:00002\" arg1=\"imm:1\"\n"
+        "endroutine\n"
+        "routine id=00002 name=\"x\" module=00000 scope=global conv=none\n") == DG_CHECK);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_srcdir = argv[1];
@@ -565,6 +835,9 @@ int main(int argc, char **argv)
     test_diags();
     test_os_mode();
     test_all_ops();
+    test_calls();
+    test_extern();
+    test_call_diags();
 
     printf("\n%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

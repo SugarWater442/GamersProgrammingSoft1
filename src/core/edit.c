@@ -323,14 +323,112 @@ static void set_chk(ChipCheck *out, int code, int arg, const char *id)
     out->id = id;
 }
 
+/* オペランド 1 つのチェック (データ・ルーチンなどが見えるか)。問題なしなら 0 */
+static int check_ref(const Project *p, const Routine *r, const Operand *o, int k,
+                     ChipCheck *out)
+{
+    const DataItem *d;
+    const Routine *callee;
+
+    switch (o->kind) {
+    case OPK_DATA:
+        d = project_find_data(p, o->ref);
+        if (d == NULL) { set_chk(out, CHK_DATA_NOT_FOUND, k, o->ref); return -1; }
+        if (!project_data_visible(d, r)) {
+            set_chk(out, CHK_DATA_OUT_OF_SCOPE, k, o->ref);
+            return -1;
+        }
+        break;
+    case OPK_LABEL:
+        if (!label_in_routine(r, o->ref)) {
+            set_chk(out, CHK_LABEL_NOT_HERE, k, o->ref);
+            return -1;
+        }
+        break;
+    case OPK_ROUTINE:
+        callee = project_find_routine(p, o->ref);
+        if (callee == NULL) {
+            set_chk(out, CHK_ROUTINE_NOT_FOUND, k, o->ref);
+            return -1;
+        }
+        if (!project_routine_visible(callee, r)) {
+            set_chk(out, CHK_ROUTINE_OUT_OF_SCOPE, k, o->ref);
+            return -1;
+        }
+        break;
+    case OPK_EXTERN:
+        if (project_find_extern(p, o->ref) == NULL) {
+            set_chk(out, CHK_EXTERN_NOT_FOUND, k, o->ref);
+            return -1;
+        }
+        break;
+    case OPK_REG:
+        if (p->target == TARGET_X86_64 && !is_x86_64_register(o->text)) {
+            set_chk(out, CHK_BAD_REGISTER, k, o->text);
+            return -1;
+        }
+        break;
+    default:
+        break;
+    }
+    return 0;
+}
+
+/* 呼び出しのチップ: 戻り値の受け取り先と引数 */
+static void check_call(const Project *p, const Routine *r, const Chip *c, ChipCheck *out)
+{
+    const Routine *callee = NULL;
+    const ExtRoutine *ext = NULL;
+    int k;
+    int want;
+    int variadic;
+    int has_ret;
+    const int src = OPK_BIT(OPK_DATA) | OPK_BIT(OPK_IMM) | OPK_BIT(OPK_REG);
+    const int dst = OPK_BIT(OPK_DATA) | OPK_BIT(OPK_REG);
+
+    if (c->opr[1].kind != OPK_NONE) {
+        if (!(dst & OPK_BIT(c->opr[1].kind))) {
+            set_chk(out, CHK_BAD_OPERAND_KIND, 1, NULL);
+            return;
+        }
+        if (check_ref(p, r, &c->opr[1], 1, out) != 0) return;
+    }
+    for (k = 0; k < c->nargs; k++) {
+        if (!(src & OPK_BIT(c->args[k].kind))) {
+            set_chk(out, CHK_BAD_ARG, k, NULL);
+            return;
+        }
+        if (check_ref(p, r, &c->args[k], k, out) != 0) return;
+    }
+    if (c->op == OP_CALL_ROUTINE) {
+        callee = project_find_routine(p, c->opr[0].ref);
+        if (callee == NULL) return;
+        want = routine_takes_args(callee) ? routine_params(p, callee, NULL, 0) : 0;
+        variadic = 0;
+        has_ret = routine_takes_args(callee) && routine_return(p, callee) != NULL;
+    } else {
+        ext = project_find_extern(p, c->opr[0].ref);
+        if (ext == NULL) return;
+        want = ext->nparams;
+        variadic = ext->variadic;
+        has_ret = ext->has_ret;
+    }
+    if (variadic ? c->nargs < want : c->nargs != want) {
+        set_chk(out, CHK_ARG_COUNT, want, NULL);
+        return;
+    }
+    if (c->opr[1].kind != OPK_NONE && !has_ret) {
+        set_chk(out, CHK_NO_RETURN, 1, NULL);
+        return;
+    }
+}
+
 void project_check_chip(const Project *p, const Routine *r, int index,
                         ChipCheck *out)
 {
     const Chip *c;
     const OpInfo *info;
     const Operand *o;
-    const DataItem *d;
-    const Routine *callee;
     int k;
 
     set_chk(out, CHK_OK, 0, NULL);
@@ -355,48 +453,9 @@ void project_check_chip(const Project *p, const Routine *r, int index,
             set_chk(out, CHK_BAD_OPERAND_KIND, k, NULL);
             return;
         }
-        switch (o->kind) {
-        case OPK_DATA:
-            d = project_find_data(p, o->ref);
-            if (d == NULL) { set_chk(out, CHK_DATA_NOT_FOUND, k, o->ref); return; }
-            if (!project_data_visible(d, r)) {
-                set_chk(out, CHK_DATA_OUT_OF_SCOPE, k, o->ref);
-                return;
-            }
-            break;
-        case OPK_LABEL:
-            if (!label_in_routine(r, o->ref)) {
-                set_chk(out, CHK_LABEL_NOT_HERE, k, o->ref);
-                return;
-            }
-            break;
-        case OPK_ROUTINE:
-            callee = project_find_routine(p, o->ref);
-            if (callee == NULL) {
-                set_chk(out, CHK_ROUTINE_NOT_FOUND, k, o->ref);
-                return;
-            }
-            if (!project_routine_visible(callee, r)) {
-                set_chk(out, CHK_ROUTINE_OUT_OF_SCOPE, k, o->ref);
-                return;
-            }
-            break;
-        case OPK_EXTERN:
-            if (project_find_extern(p, o->ref) == NULL) {
-                set_chk(out, CHK_EXTERN_NOT_FOUND, k, o->ref);
-                return;
-            }
-            break;
-        case OPK_REG:
-            if (p->target == TARGET_X86_64 && !is_x86_64_register(o->text)) {
-                set_chk(out, CHK_BAD_REGISTER, k, o->text);
-                return;
-            }
-            break;
-        default:
-            break;
-        }
+        if (check_ref(p, r, o, k, out) != 0) return;
     }
+    if (info->flags & OPF_CALL) check_call(p, r, c, out);
 }
 
 void chip_check_describe(const ChipCheck *c, StrBuf *out)
@@ -416,6 +475,9 @@ void chip_check_describe(const ChipCheck *c, StrBuf *out)
     case CHK_ROUTINE_OUT_OF_SCOPE: sb_printf(out, "routine %s is out of scope", id); break;
     case CHK_EXTERN_NOT_FOUND:     sb_printf(out, "extern %s not found", id); break;
     case CHK_BAD_REGISTER:         sb_printf(out, "unknown register %s", id); break;
+    case CHK_ARG_COUNT:            sb_printf(out, "needs %d argument(s)", c->arg); break;
+    case CHK_NO_RETURN:            sb_puts(out, "it returns no value"); break;
+    case CHK_BAD_ARG:              sb_printf(out, "argument %d has a wrong kind", c->arg + 1); break;
     default:                       sb_puts(out, "?"); break;
     }
 }

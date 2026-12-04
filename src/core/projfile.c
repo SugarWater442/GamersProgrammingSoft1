@@ -158,6 +158,11 @@ void project_write(const Project *p, StrBuf *out)
             if (c->cond != COND_NONE) kv_bare(out, "cond", cond_keyword(c->cond));
             for (k = 0; k < CHIP_MAX_OPERANDS; k++)
                 put_operand(out, okeys[k], &c->opr[k]);
+            for (k = 0; k < c->nargs; k++) {
+                char akey[16];
+                snprintf(akey, sizeof(akey), "arg%d", k + 1);
+                put_operand(out, akey, &c->args[k]);
+            }
             sb_putc(out, '\n');
         }
         sb_puts(out, "endroutine\n");
@@ -533,6 +538,24 @@ static int handle_record(Loader *ld, const Record *rec)
                 chip_free(&c);
                 return -1;
             }
+        }
+        /* 引数 arg1, arg2, ... (途中で抜けたらそこまで) */
+        for (k = 0; k < CHIP_MAX_ARGS; k++) {
+            char akey[16];
+            Operand o;
+            snprintf(akey, sizeof(akey), "arg%d", k + 1);
+            v = rec_get(rec, akey);
+            if (v == NULL) break;
+            o.kind = OPK_NONE;
+            o.ref = NULL;
+            o.imm = 0;
+            o.text = NULL;
+            if (read_operand(ld, v, &o) != 0) {
+                chip_free(&c);
+                return -1;
+            }
+            chip_add_arg(&c, &o);
+            operand_clear(&o);
         }
         routine_append_chip(ld->cur_routine, &c);
         return 0;

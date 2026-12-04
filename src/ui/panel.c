@@ -76,6 +76,18 @@ static GtkWidget *button(const char *text, const char *css_class,
     return b;
 }
 
+/* 長い説明文 (折り返す。パネルの幅を広げないように) */
+static GtkWidget *hint_label(const char *text)
+{
+    GtkWidget *l = ui_label(text, "hint");
+
+    gtk_label_set_wrap(GTK_LABEL(l), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(l), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_max_width_chars(GTK_LABEL(l), 50);
+    gtk_label_set_width_chars(GTK_LABEL(l), 20);
+    return l;
+}
+
 static GtkWidget *hbox(void)
 {
     return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -327,6 +339,10 @@ static void build_palette(MainWin *w)
  * 1 行の編集
  * ================================================================ */
 
+/* opr: 0〜2 = オペランド、OPR_ARG + i = i 番目の引数、OPR_NEW_ARG = 引数を足す */
+#define OPR_NEW_ARG  99
+#define OPR_ARG      100
+
 typedef struct OperandCtx {
     int row;
     int opr;
@@ -388,12 +404,14 @@ static void chosen_op(MainWin *w, void *ctx, const PickItem *it)
             chip_init(c, newop);
         }
         c->op = newop;
-        /* 新しい命令で使えないオペランドは消す */
+        /* 新しい命令で使えないオペランドは消す (呼び出しの 2 つ目 = 戻り値の入れ先は残す) */
         for (k = 0; k < CHIP_MAX_OPERANDS; k++) {
-            if (k >= info->noperands
-                || !(info->kinds[k] & OPK_BIT(c->opr[k].kind)))
+            int lim = info->noperands + ((info->flags & OPF_CALL) ? 1 : 0);
+            if (k >= lim || !(info->kinds[k] & OPK_BIT(c->opr[k].kind)))
                 operand_clear(&c->opr[k]);
         }
+        if (!(info->flags & OPF_CALL))
+            while (c->nargs > 0) chip_remove_arg(c, c->nargs - 1);
         if (newop == OP_JCC && c->cond == COND_NONE) c->cond = COND_EQ;
         if (newop != OP_JCC) c->cond = COND_NONE;
     }
@@ -462,7 +480,10 @@ static void fill_operand(MainWin *w, void *vctx, const char *q, PickList *l)
     r = mw_routine(w);
     if (r == NULL || ctx->row >= r->nchips) return;
     c = &r->chips[ctx->row];
-    kinds = op_info((OpCode)c->op)->kinds[ctx->opr];
+    if (ctx->opr >= OPR_NEW_ARG)
+        kinds = OPK_BIT(OPK_DATA) | OPK_BIT(OPK_IMM) | OPK_BIT(OPK_REG);
+    else
+        kinds = op_info((OpCode)c->op)->kinds[ctx->opr];
     sb_init(&note);
 
     if ((kinds & OPK_BIT(OPK_IMM)) && parse_imm(q, &v)) {
@@ -530,18 +551,31 @@ static void chosen_operand(MainWin *w, void *vctx, const PickItem *it)
 {
     OperandCtx *ctx;
     Routine *r;
+    Chip *c;
     Operand *o;
+    Operand tmp;
 
     ctx = (OperandCtx *)vctx;
     r = mw_routine(w);
     if (r == NULL || ctx->row >= r->nchips) return;
+    c = &r->chips[ctx->row];
+    if (ctx->opr >= OPR_ARG && ctx->opr - OPR_ARG >= c->nargs) return;
+    if (ctx->opr == OPR_NEW_ARG && c->nargs >= CHIP_MAX_ARGS) return;
     mw_begin_change(w);
     r = mw_routine(w);
-    o = &r->chips[ctx->row].opr[ctx->opr];
+    c = &r->chips[ctx->row];
+    memset(&tmp, 0, sizeof(tmp));
+    if (ctx->opr == OPR_NEW_ARG) o = &tmp;
+    else if (ctx->opr >= OPR_ARG) o = &c->args[ctx->opr - OPR_ARG];
+    else o = &c->opr[ctx->opr];
     switch (it->kind) {
     case OPK_IMM:  operand_set_imm(o, it->value); break;
     case OPK_REG:  operand_set_text(o, OPK_REG, it->id); break;
     default:       operand_set_ref(o, it->kind, it->id); break;
+    }
+    if (o == &tmp) {
+        chip_add_arg(c, &tmp);
+        operand_clear(&tmp);
     }
     w->project->dirty = 1;
     mw_refresh(w, RF_EDITOR | RF_PANEL | RF_TITLE);
@@ -558,6 +592,156 @@ static void on_operand_button(GtkButton *b, gpointer data)
     ctx->opr = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "opr"));
     picker_popup(w, GTK_WIDGET(b), tr("pick.operand"), fill_operand,
                  chosen_operand, ctx);
+}
+
+/* オペランドを未設定に戻す・引数を消す (× ボタン) */
+static void on_clear_operand(GtkButton *b, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    int opr = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "opr"));
+    Chip *c;
+
+    if (selected_chip(w) == NULL) return;
+    mw_begin_change(w);
+    c = selected_chip(w);
+    if (opr >= OPR_ARG) chip_remove_arg(c, opr - OPR_ARG);
+    else if (opr >= 0 && opr < CHIP_MAX_OPERANDS) operand_clear(&c->opr[opr]);
+    w->project->dirty = 1;
+    mw_refresh(w, RF_EDITOR | RF_PANEL | RF_TITLE);
+}
+
+/* オペランドを選ぶボタン (押すと候補の一覧が出る) */
+static GtkWidget *operand_button(MainWin *w, const Operand *o, int opr)
+{
+    StrBuf val;
+    GtkWidget *b;
+
+    sb_init(&val);
+    if (o != NULL) {
+        operand_display(w->project, o, &val);
+        if (o->kind == OPK_DATA || o->kind == OPK_ROUTINE
+            || o->kind == OPK_EXTERN || o->kind == OPK_LABEL)
+            sb_printf(&val, "   (%s)", o->ref);
+    } else {
+        sb_puts(&val, tr("panel.add_arg"));
+    }
+    sb_puts(&val, "  ▾");
+    b = gtk_button_new_with_label(val.buf);
+    gtk_widget_add_css_class(b, "field-button");
+    if (o != NULL && o->kind == OPK_NONE) gtk_widget_add_css_class(b, "unset");
+    gtk_widget_set_halign(b, GTK_ALIGN_START);
+    g_object_set_data(G_OBJECT(b), "opr", GINT_TO_POINTER(opr));
+    g_signal_connect(b, "clicked", G_CALLBACK(on_operand_button), w);
+    sb_free(&val);
+    return b;
+}
+
+/* ボタンの横に × (消す) を付ける */
+static GtkWidget *with_clear(MainWin *w, GtkWidget *main_button, int opr)
+{
+    GtkWidget *box = hbox();
+    GtkWidget *x = gtk_button_new_with_label("×");
+
+    gtk_widget_set_tooltip_text(x, tr(opr >= OPR_ARG ? "panel.remove_arg" : "panel.clear"));
+    gtk_widget_add_css_class(x, "flat");
+    g_object_set_data(G_OBJECT(x), "opr", GINT_TO_POINTER(opr));
+    g_signal_connect(x, "clicked", G_CALLBACK(on_clear_operand), w);
+    gtk_box_append(GTK_BOX(box), main_button);
+    gtk_box_append(GTK_BOX(box), x);
+    return box;
+}
+
+static void prim_type_text(const TypeRef *t, StrBuf *out)
+{
+    int i;
+
+    if (t->base == TY_STRUCT) sb_puts(out, tr("type.struct"));
+    else sb_printf(out, "%c%d", t->is_signed ? 's' : 'u', t->bits);
+    for (i = 0; i < t->ndims; i++) sb_printf(out, "[%ld]", t->dims[i]);
+}
+
+/* 呼ぶ先の i 番目の引数の名前と型 (分からなければ空) */
+static void callee_param(const Project *p, const Chip *c, int i, StrBuf *out)
+{
+    const DataItem *params[CHIP_MAX_ARGS];
+    const Routine *r;
+    const ExtRoutine *e;
+    int n;
+
+    if (c->op == OP_CALL_ROUTINE) {
+        r = project_find_routine(p, c->opr[0].ref);
+        if (r == NULL || !routine_takes_args(r)) return;
+        n = routine_params(p, r, params, CHIP_MAX_ARGS);
+        if (i < n && i < CHIP_MAX_ARGS) {
+            sb_printf(out, "%s (", params[i]->name);
+            prim_type_text(&params[i]->type, out);
+            sb_putc(out, ')');
+        }
+    } else {
+        e = project_find_extern(p, c->opr[0].ref);
+        if (e == NULL) return;
+        if (i < e->nparams) {
+            sb_printf(out, "%s (", e->params[i].name);
+            prim_type_text(&e->params[i].type, out);
+            sb_putc(out, ')');
+        } else if (e->variadic) {
+            sb_puts(out, tr("panel.variadic_arg"));
+        }
+    }
+}
+
+/* 呼び出しの行: 戻り値の入れ先と引数の並び */
+static void call_rows(MainWin *w, const Chip *c, GtkWidget *grid, int *row)
+{
+    StrBuf sb;
+    int k;
+    int want;
+    const Routine *r;
+    const ExtRoutine *e;
+
+    sb_init(&sb);
+    for (k = 0; k < c->nargs; k++) {
+        sb_clear(&sb);
+        sb_printf(&sb, tr("panel.arg_n"), k + 1);
+        {
+            StrBuf pn;
+            sb_init(&pn);
+            callee_param(w->project, c, k, &pn);
+            if (pn.len > 0) sb_printf(&sb, "\n%s", pn.buf);
+            sb_free(&pn);
+        }
+        grid_row(grid, row, sb.buf,
+                 with_clear(w, operand_button(w, &c->args[k], OPR_ARG + k), OPR_ARG + k));
+    }
+    /* まだ足りない引数の案内 */
+    want = -1;
+    if (c->op == OP_CALL_ROUTINE && (r = project_find_routine(w->project, c->opr[0].ref)) != NULL)
+        want = routine_takes_args(r) ? routine_params(w->project, r, NULL, 0) : 0;
+    if (c->op == OP_CALL_EXTERN && (e = project_find_extern(w->project, c->opr[0].ref)) != NULL)
+        want = e->nparams;
+    if (c->nargs < CHIP_MAX_ARGS) {
+        sb_clear(&sb);
+        if (want > c->nargs) {
+            sb_printf(&sb, tr("panel.arg_n"), c->nargs + 1);
+            {
+                StrBuf pn;
+                sb_init(&pn);
+                callee_param(w->project, c, c->nargs, &pn);
+                if (pn.len > 0) sb_printf(&sb, "\n%s", pn.buf);
+                sb_free(&pn);
+            }
+        } else {
+            sb_puts(&sb, tr("panel.args"));
+        }
+        grid_row(grid, row, sb.buf, operand_button(w, NULL, OPR_NEW_ARG));
+    }
+    /* 戻り値の入れ先 */
+    if (c->opr[1].kind != OPK_NONE)
+        grid_row(grid, row, tr("panel.ret_to"),
+                 with_clear(w, operand_button(w, &c->opr[1], 1), 1));
+    else
+        grid_row(grid, row, tr("panel.ret_to"), operand_button(w, &c->opr[1], 1));
+    sb_free(&sb);
 }
 
 /* 文字列のオペランド (コメント・生バイト・ラベルの名前) */
@@ -656,23 +840,10 @@ static void build_chip_editor(MainWin *w)
                 grid_row(grid, &row, sb.buf,
                          make_entry(w, c->opr[k].text, k, apply_chip_text));
             } else {
-                StrBuf val;
-                sb_init(&val);
-                operand_display(w->project, &c->opr[k], &val);
-                if (c->opr[k].kind == OPK_DATA || c->opr[k].kind == OPK_ROUTINE
-                    || c->opr[k].kind == OPK_EXTERN || c->opr[k].kind == OPK_LABEL)
-                    sb_printf(&val, "   (%s)", c->opr[k].ref);
-                sb_puts(&val, "  ▾");
-                b = gtk_button_new_with_label(val.buf);
-                gtk_widget_add_css_class(b, "field-button");
-                if (c->opr[k].kind == OPK_NONE) gtk_widget_add_css_class(b, "unset");
-                gtk_widget_set_halign(b, GTK_ALIGN_START);
-                g_object_set_data(G_OBJECT(b), "opr", GINT_TO_POINTER(k));
-                g_signal_connect(b, "clicked", G_CALLBACK(on_operand_button), w);
-                grid_row(grid, &row, sb.buf, b);
-                sb_free(&val);
+                grid_row(grid, &row, sb.buf, operand_button(w, &c->opr[k], k));
             }
         }
+        if (info->flags & OPF_CALL) call_rows(w, c, grid, &row);
     }
     gtk_box_append(GTK_BOX(w->panel_box), grid);
 
@@ -1102,9 +1273,36 @@ static void build_routine_form(MainWin *w, Routine *r)
         g_signal_connect(cb, "toggled", G_CALLBACK(on_entry_toggled), w);
         grid_row(grid, &row, tr("props.entry"), cb);
     }
+    {
+        const DataItem *params[CHIP_MAX_ARGS];
+        const DataItem *ret;
+        int n;
+        sb_clear(&sb);
+        n = routine_params(p, r, params, CHIP_MAX_ARGS);
+        for (i = 0; i < n && i < CHIP_MAX_ARGS; i++) {
+            if (i > 0) sb_puts(&sb, ", ");
+            sb_printf(&sb, "%s (", params[i]->name);
+            prim_type_text(&params[i]->type, &sb);
+            sb_putc(&sb, ')');
+        }
+        if (n == 0) sb_puts(&sb, tr("panel.none"));
+        grid_row(grid, &row, tr("props.params"), value_label(sb.buf));
+        sb_clear(&sb);
+        ret = routine_return(p, r);
+        if (ret != NULL) {
+            sb_printf(&sb, "%s (", ret->name);
+            prim_type_text(&ret->type, &sb);
+            sb_putc(&sb, ')');
+        } else {
+            sb_puts(&sb, tr("panel.none"));
+        }
+        grid_row(grid, &row, tr("props.ret"), value_label(sb.buf));
+    }
+    sb_clear(&sb);
     sb_printf(&sb, "%d", r->nchips);
     grid_row(grid, &row, tr("props.lines"), value_label(sb.buf));
     gtk_box_append(GTK_BOX(w->panel_box), grid);
+    gtk_box_append(GTK_BOX(w->panel_box), hint_label(tr("panel.routine_hint")));
 
     box = hbox();
     gtk_box_append(GTK_BOX(box), button(tr("btn.edit_routine"), "suggested",
@@ -1181,19 +1379,205 @@ static void build_struct_view(MainWin *w, StructDef *s)
     sb_free(&sb);
 }
 
+/* ---- 外部ルーチンの編集 ---- */
+
+#define FX_NAME     1
+#define FX_SYMBOL   2
+#define FX_LIBRARY  3
+#define FX_CONV     4
+#define FX_RET      5
+#define FX_PNAME    1000   /* + 引数の番号 */
+#define FX_PTYPE    2000   /* + 引数の番号 */
+
+static ExtRoutine *selected_extern(MainWin *w)
+{
+    if (w->selected_id == NULL) return NULL;
+    return project_find_extern(w->project, w->selected_id);
+}
+
+static void apply_extern_text(MainWin *w, int field, const char *text)
+{
+    ExtRoutine *e;
+
+    if (selected_extern(w) == NULL) return;
+    mw_begin_change(w);
+    e = selected_extern(w);
+    if (field == FX_NAME) str_replace(&e->name, text);
+    else if (field == FX_SYMBOL) str_replace(&e->symbol, text);
+    else if (field == FX_LIBRARY) str_replace(&e->library, text);
+    else if (field >= FX_PNAME && field < FX_PTYPE && field - FX_PNAME < e->nparams)
+        str_replace(&e->params[field - FX_PNAME].name, text);
+    after_item_change(w, 0);
+}
+
+static void apply_extern_index(MainWin *w, int field, int index)
+{
+    ExtRoutine *e;
+
+    if (selected_extern(w) == NULL) return;
+    mw_begin_change(w);
+    e = selected_extern(w);
+    if (field == FX_CONV) {
+        e->conv = index;
+    } else if (field == FX_RET) {
+        e->has_ret = (index > 0);
+        if (index > 0) typeref_set_prim(&e->ret, prim_bits[index - 1], prim_signed[index - 1]);
+    } else if (field >= FX_PTYPE && field - FX_PTYPE < e->nparams && index < 8) {
+        typeref_set_prim(&e->params[field - FX_PTYPE].type, prim_bits[index], prim_signed[index]);
+    }
+    after_item_change(w, 1);
+}
+
+static void on_extern_variadic(GtkCheckButton *cb, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    ExtRoutine *e = selected_extern(w);
+    int on = gtk_check_button_get_active(cb) ? 1 : 0;
+
+    if (w->refreshing || e == NULL || e->variadic == on) return;
+    mw_begin_change(w);
+    e = selected_extern(w);
+    e->variadic = on;
+    after_item_change(w, 1);
+}
+
+static void on_extern_add_param(GtkButton *b, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    ExtRoutine *e;
+    TypeRef t;
+    StrBuf name;
+
+    (void)b;
+    if (selected_extern(w) == NULL) return;
+    mw_begin_change(w);
+    e = selected_extern(w);
+    typeref_init(&t);
+    typeref_set_prim(&t, 64, 1);
+    sb_init(&name);
+    sb_printf(&name, tr("default.param"), e->nparams + 1);
+    extern_add_param(e, name.buf, &t);
+    sb_free(&name);
+    typeref_free(&t);
+    after_item_change(w, 1);
+}
+
+static void on_extern_remove_param(GtkButton *b, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    ExtRoutine *e;
+    int i = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "param"));
+    int j;
+
+    e = selected_extern(w);
+    if (e == NULL || i < 0 || i >= e->nparams) return;
+    mw_begin_change(w);
+    e = selected_extern(w);
+    free(e->params[i].name);
+    typeref_free(&e->params[i].type);
+    for (j = i; j < e->nparams - 1; j++) e->params[j] = e->params[j + 1];
+    e->nparams--;
+    after_item_change(w, 1);
+}
+
+/* 型の選択肢 (整数だけ) の中で t の位置 */
+static int prim_index(const TypeRef *t)
+{
+    int i;
+
+    for (i = 0; i < 8; i++)
+        if (prim_bits[i] == t->bits && prim_signed[i] == t->is_signed) return i;
+    return 3;
+}
+
 static void build_extern_view(MainWin *w, ExtRoutine *e)
 {
+    Project *p = w->project;
     GtkWidget *grid;
+    GtkWidget *box;
+    GtkWidget *wd;
+    const char *convs[CC__COUNT];
+    const char *rets[9];
+    static const char *const prims[8] = {
+        "s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64"
+    };
+    const char **names;
     int row;
+    int i;
+    int sel;
+    StrBuf sb;
 
     set_title(w, tr("panel.extern_title"));
     grid = new_grid();
     row = 0;
-    grid_row(grid, &row, tr("props.name"), value_label(e->name));
+    sb_init(&sb);
+    grid_row(grid, &row, tr("props.name"), make_entry(w, e->name, FX_NAME, apply_extern_text));
     grid_row(grid, &row, tr("props.id"), value_label(e->id));
-    grid_row(grid, &row, tr("props.symbol"), value_label(e->symbol));
-    grid_row(grid, &row, tr("props.library"), value_label(e->library));
+    wd = make_entry(w, e->symbol, FX_SYMBOL, apply_extern_text);
+    g_object_set(wd, "placeholder-text", tr("panel.symbol_hint"), NULL);
+    grid_row(grid, &row, tr("props.symbol"), wd);
+    wd = make_entry(w, e->library, FX_LIBRARY, apply_extern_text);
+    g_object_set(wd, "placeholder-text", "libc.so.6", NULL);
+    grid_row(grid, &row, tr("props.library"), wd);
+
+    names = (const char **)xmalloc(sizeof(char *) * (size_t)(p->nmodules + 1));
+    sel = 0;
+    for (i = 0; i < p->nmodules; i++) {
+        names[i] = p->modules[i]->name;
+        if (strcmp(p->modules[i]->id, e->module_id) == 0) sel = i;
+    }
+    grid_row(grid, &row, tr("props.file"),
+             make_drop(w, names, p->nmodules, sel, F_MODULE, apply_item_index));
+    free(names);
+
+    convs[CC_UNKNOWN] = tr("conv.unknown");
+    convs[CC_NONE] = tr("conv.none");
+    convs[CC_SYSV] = tr("conv.sysv");
+    convs[CC_SYSCALL] = tr("conv.syscall");
+    convs[CC_ORIGINAL] = tr("conv.original");
+    grid_row(grid, &row, tr("props.conv"),
+             make_drop(w, convs, CC__COUNT, e->conv, FX_CONV, apply_extern_index));
+
+    rets[0] = tr("panel.none");
+    for (i = 0; i < 8; i++) rets[i + 1] = prims[i];
+    grid_row(grid, &row, tr("props.ret"),
+             make_drop(w, rets, 9, e->has_ret ? prim_index(&e->ret) + 1 : 0,
+                       FX_RET, apply_extern_index));
+
+    for (i = 0; i < e->nparams; i++) {
+        GtkWidget *x;
+        box = hbox();
+        gtk_box_append(GTK_BOX(box), make_entry(w, e->params[i].name, FX_PNAME + i,
+                                                apply_extern_text));
+        gtk_box_append(GTK_BOX(box), make_drop(w, prims, 8, prim_index(&e->params[i].type),
+                                               FX_PTYPE + i, apply_extern_index));
+        x = gtk_button_new_with_label("×");
+        gtk_widget_add_css_class(x, "flat");
+        gtk_widget_set_tooltip_text(x, tr("panel.remove_arg"));
+        g_object_set_data(G_OBJECT(x), "param", GINT_TO_POINTER(i));
+        g_signal_connect(x, "clicked", G_CALLBACK(on_extern_remove_param), w);
+        gtk_box_append(GTK_BOX(box), x);
+        sb_clear(&sb);
+        sb_printf(&sb, tr("panel.arg_n"), i + 1);
+        grid_row(grid, &row, sb.buf, box);
+    }
+    wd = gtk_button_new_with_label(tr("panel.add_param"));
+    gtk_widget_set_halign(wd, GTK_ALIGN_START);
+    g_signal_connect(wd, "clicked", G_CALLBACK(on_extern_add_param), w);
+    grid_row(grid, &row, e->nparams == 0 ? tr("panel.args") : "", wd);
+
+    wd = gtk_check_button_new_with_label(tr("props.variadic_hint"));
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(wd), e->variadic);
+    g_signal_connect(wd, "toggled", G_CALLBACK(on_extern_variadic), w);
+    grid_row(grid, &row, tr("props.variadic"), wd);
     gtk_box_append(GTK_BOX(w->panel_box), grid);
+    gtk_box_append(GTK_BOX(w->panel_box), hint_label(tr("panel.extern_hint")));
+
+    box = hbox();
+    gtk_box_append(GTK_BOX(box), button(tr("btn.delete_item"), "danger",
+                                        G_CALLBACK(on_delete_item), w));
+    gtk_box_append(GTK_BOX(w->panel_box), box);
+    sb_free(&sb);
 }
 
 /* ================================================================

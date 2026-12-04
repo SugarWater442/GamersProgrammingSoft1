@@ -12,6 +12,7 @@
 #define CD  OPF_CPU_DEP
 #define OS  OPF_OS_DEV
 #define AP  OPF_APP
+#define CL  OPF_CALL
 
 /* オペランドに使える種類 */
 #define D    OPK_BIT(OPK_DATA)
@@ -64,8 +65,8 @@ static const OpInfo op_table[OP__COUNT] = {
     { OP_RET,          "ret",          0, 0, { 0, 0, 0 } },
     { OP_PUSH,         "push",         1, OS, { SRC, 0, 0 } },
     { OP_POP,          "pop",          1, OS, { DST, 0, 0 } },
-    { OP_CALL_ROUTINE, "call_routine", 1, 0, { RT, 0, 0 } },
-    { OP_CALL_EXTERN,  "call_extern",  1, AP, { EX, 0, 0 } },
+    { OP_CALL_ROUTINE, "call_routine", 1, CL, { RT, DST, 0 } },
+    { OP_CALL_EXTERN,  "call_extern",  1, AP | CL, { EX, DST, 0 } },
     { OP_SYSCALL,      "syscall",      1, AP, { I|D, 0, 0 } },
     { OP_NOP,          "nop",          0, 0, { 0, 0, 0 } },
     { OP_EMIT_BYTES,   "emit_bytes",   1, OS, { T, 0, 0 } },
@@ -181,6 +182,8 @@ void chip_init(Chip *c, int op)
 
     c->op = op;
     c->cond = COND_NONE;
+    c->args = NULL;
+    c->nargs = 0;
     for (i = 0; i < CHIP_MAX_OPERANDS; i++) {
         c->opr[i].kind = OPK_NONE;
         c->opr[i].ref = NULL;
@@ -194,6 +197,46 @@ void chip_free(Chip *c)
     int i;
 
     for (i = 0; i < CHIP_MAX_OPERANDS; i++) operand_clear(&c->opr[i]);
+    for (i = 0; i < c->nargs; i++) operand_clear(&c->args[i]);
+    free(c->args);
+    c->args = NULL;
+    c->nargs = 0;
+}
+
+void operand_copy(Operand *dst, const Operand *src)
+{
+    operand_clear(dst);
+    dst->kind = src->kind;
+    dst->ref = xstrdup_or_null(src->ref);
+    dst->imm = src->imm;
+    dst->text = xstrdup_or_null(src->text);
+}
+
+void chip_add_arg(Chip *c, const Operand *o)
+{
+    Operand *n;
+
+    c->args = (Operand *)xrealloc(c->args, sizeof(Operand) * (size_t)(c->nargs + 1));
+    n = &c->args[c->nargs++];
+    n->kind = OPK_NONE;
+    n->ref = NULL;
+    n->imm = 0;
+    n->text = NULL;
+    operand_copy(n, o);
+}
+
+void chip_remove_arg(Chip *c, int index)
+{
+    int i;
+
+    if (index < 0 || index >= c->nargs) return;
+    operand_clear(&c->args[index]);
+    for (i = index; i < c->nargs - 1; i++) c->args[i] = c->args[i + 1];
+    c->nargs--;
+    if (c->nargs == 0) {
+        free(c->args);
+        c->args = NULL;
+    }
 }
 
 void chip_copy(Chip *dst, const Chip *src)
@@ -208,4 +251,5 @@ void chip_copy(Chip *dst, const Chip *src)
         dst->opr[i].imm = src->opr[i].imm;
         dst->opr[i].text = xstrdup_or_null(src->opr[i].text);
     }
+    for (i = 0; i < src->nargs; i++) chip_add_arg(dst, &src->args[i]);
 }

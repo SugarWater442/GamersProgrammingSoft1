@@ -26,11 +26,16 @@
 #define DG_BAD_BYTES        12  /* バイト列が読めない (arg = 文字列) */
 #define DG_NOT_IN_APP       13  /* OS内のソフト用では使えない (arg = 命令名) */
 #define DG_TOO_FAR          14  /* 相対アドレスが届かない (プログラムが大きすぎる) */
-#define DG_UNUSED_15        15  /* (使っていない) */
+#define DG_BAD_PARAM        15  /* 引数・戻り値に配列・構造体を使った (arg = 名前) */
 #define DG_IO               16  /* ファイルを書けない (arg = パス) */
 #define DG_NEED_SAVE        17  /* 先に保存が必要 */
 #define DG_BAD_REG_USE      18  /* そのレジスタはここでは使えない (arg = レジスタ名) */
-#define DG__COUNT           19
+#define DG_NEED_CONV        19  /* 引数・戻り値があるのに呼び出し規約が System V でない (arg = ルーチン名) */
+#define DG_EXTERN_IN_OS     20  /* OS開発用で外部ルーチンを呼んだ */
+#define DG_EXTERN_CONV      21  /* 外部ルーチンの呼び出し規約が System V でない (arg = 名前) */
+#define DG_BAD_USES         22  /* Uses に書けないレジスタ (arg = レジスタ名) */
+#define DG_NO_SYMBOL        23  /* 外部ルーチンのシンボル名・ライブラリ名が空 (arg = 名前) */
+#define DG__COUNT           24
 
 typedef struct Diag {
     int   code;        /* DG_* */

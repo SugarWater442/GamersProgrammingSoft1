@@ -93,7 +93,10 @@ int name_match(const char *name, const char *query);
 #define CHK_ROUTINE_OUT_OF_SCOPE 9   /* id */
 #define CHK_EXTERN_NOT_FOUND     10  /* id */
 #define CHK_BAD_REGISTER         11  /* id = レジスタ名 */
-#define CHK__COUNT               12
+#define CHK_ARG_COUNT            12  /* arg = 必要な引数の数 */
+#define CHK_NO_RETURN            13  /* 戻り値を返さないものから受け取ろうとした */
+#define CHK_BAD_ARG              14  /* arg = 引数の番号 */
+#define CHK__COUNT               15
 
 typedef struct ChipCheck {
     int         code;    /* CHK_* */

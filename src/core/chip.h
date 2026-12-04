@@ -70,6 +70,7 @@ typedef enum OpCode {
 #define OPF_CPU_DEP   0x01   /* CPU 依存の命令 */
 #define OPF_OS_DEV    0x02   /* 主に OS開発用モードで使う */
 #define OPF_APP       0x04   /* 主に OS内のソフト用モードで使う */
+#define OPF_CALL      0x08   /* 引数の並び (args) と戻り値の受け取り先 (opr[1]) を持つ */
 
 typedef struct OpInfo {
     OpCode      op;
@@ -109,6 +110,7 @@ typedef enum OperandKind {
 } OperandKind;
 
 #define CHIP_MAX_OPERANDS 3
+#define CHIP_MAX_ARGS     32   /* 呼び出しの引数の最大数 */
 
 /* オペランドの種類をビットにしたもの (OpInfo.kinds 用) */
 #define OPK_BIT(k)  (1 << (k))
@@ -116,6 +118,11 @@ typedef enum OperandKind {
 /*
  * ラベルのチップは opr[0] にラベル自身の識別ID (OPK_LABEL)、
  * opr[1] にラベルの名前 (OPK_TEXT、無くてもよい) を持つ。
+ *
+ * 呼び出しのチップ (OPF_CALL: ルーチン呼び出し・外部ルーチン呼び出し) は
+ *   opr[0] = 呼ぶもの、opr[1] = 戻り値の受け取り先 (無くてもよい)、
+ *   args   = 引数の並び (データ・即値・レジスタ。配列・構造体のデータはアドレスを渡す)
+ * を持つ。
  */
 
 typedef struct Operand {
@@ -129,6 +136,8 @@ typedef struct Chip {
     int     op;                          /* OpCode */
     int     cond;                        /* CondCode (OP_JCC のとき) */
     Operand opr[CHIP_MAX_OPERANDS];
+    Operand *args;                       /* 引数 (OPF_CALL のとき。NULL 可) */
+    int      nargs;
 } Chip;
 
 /* x86-64 のレジスタ名 (NULL で終わる) */
@@ -138,6 +147,12 @@ int is_x86_64_register(const char *name);
 void chip_init(Chip *c, int op);
 void chip_free(Chip *c);
 void chip_copy(Chip *dst, const Chip *src);
+
+/* 引数を末尾に足す (o の中身は写す) / index 番目を取り除く */
+void chip_add_arg(Chip *c, const Operand *o);
+void chip_remove_arg(Chip *c, int index);
+/* 2 つのオペランドを写す (dst の古い中身は捨てる) */
+void operand_copy(Operand *dst, const Operand *src);
 
 void operand_clear(Operand *o);
 void operand_set_ref(Operand *o, int kind, const char *id);
