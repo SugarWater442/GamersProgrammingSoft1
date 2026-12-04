@@ -18,6 +18,8 @@ It feels close to BASIC or assembly.
 - English and Japanese screens (switch at the top right).
 - Written in C with GTK 4. MIT License.
 
+**Website:** https://marktween.neocities.org/
+
 **Manual:** [English](docs/manual/en/index.html) / [日本語](docs/manual/ja/index.html)
 (open `docs/manual/en/index.html` in a web browser).
 

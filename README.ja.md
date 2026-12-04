@@ -16,6 +16,8 @@
 - 画面は英語と日本語 (右上で切り替え)。
 - C 言語と GTK 4 で書かれています。MIT ライセンス。
 
+**紹介ページ (英語):** https://marktween.neocities.org/
+
 **説明書:** [日本語](docs/manual/ja/index.html) / [English](docs/manual/en/index.html)
 (`docs/manual/ja/index.html` をブラウザで開いてください)
 
