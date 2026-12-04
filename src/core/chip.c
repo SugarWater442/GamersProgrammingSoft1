@@ -13,59 +13,95 @@
 #define OS  OPF_OS_DEV
 #define AP  OPF_APP
 
+/* オペランドに使える種類 */
+#define D    OPK_BIT(OPK_DATA)
+#define I    OPK_BIT(OPK_IMM)
+#define R    OPK_BIT(OPK_REG)
+#define L    OPK_BIT(OPK_LABEL)
+#define RT   OPK_BIT(OPK_ROUTINE)
+#define EX   OPK_BIT(OPK_EXTERN)
+#define T    OPK_BIT(OPK_TEXT)
+#define DR   (D | R)              /* データかレジスタ */
+#define DST  (D | R)              /* 書き込み先 */
+#define SRC  (D | I | R)          /* 読み出し元 */
+
 /* OpCode と同じ順に並べること */
 static const OpInfo op_table[OP__COUNT] = {
-    { OP_COMMENT,      "comment",      1, 0 },
-    { OP_LABEL,        "label",        1, 0 },
-    { OP_COPY,         "copy",         2, 0 },
-    { OP_ADD,          "add",          2, 0 },
-    { OP_SUB,          "sub",          2, 0 },
-    { OP_MUL_S,        "mul_s",        2, 0 },
-    { OP_MUL_U,        "mul_u",        2, 0 },
-    { OP_DIV_S,        "div_s",        2, 0 },
-    { OP_DIV_U,        "div_u",        2, 0 },
-    { OP_MOD_S,        "mod_s",        2, 0 },
-    { OP_MOD_U,        "mod_u",        2, 0 },
-    { OP_NEG,          "neg",          1, 0 },
-    { OP_SHL,          "shl",          2, 0 },
-    { OP_SHR,          "shr",          2, 0 },
-    { OP_SAR,          "sar",          2, 0 },
-    { OP_ROL,          "rol",          2, 0 },
-    { OP_ROR,          "ror",          2, 0 },
-    { OP_AND,          "and",          2, 0 },
-    { OP_OR,           "or",           2, 0 },
-    { OP_XOR,          "xor",          2, 0 },
-    { OP_NOT,          "not",          1, 0 },
-    { OP_BT,           "bt",           2, 0 },
-    { OP_BTS,          "bts",          2, 0 },
-    { OP_BTR,          "btr",          2, 0 },
-    { OP_SEXT,         "sext",         2, 0 },
-    { OP_ZEXT,         "zext",         2, 0 },
-    { OP_XCHG,         "xchg",         2, 0 },
-    { OP_ADDR,         "addr",         2, 0 },
-    { OP_LOAD_IND,     "load_ind",     2, 0 },
-    { OP_STORE_IND,    "store_ind",    2, 0 },
-    { OP_CMP,          "cmp",          2, 0 },
-    { OP_JCC,          "jcc",          1, 0 },
-    { OP_JMP,          "jmp",          1, 0 },
-    { OP_CALL,         "call",         1, 0 },
-    { OP_RET,          "ret",          0, 0 },
-    { OP_PUSH,         "push",         1, OS },
-    { OP_POP,          "pop",          1, OS },
-    { OP_CALL_ROUTINE, "call_routine", 1, 0 },
-    { OP_CALL_EXTERN,  "call_extern",  1, AP },
-    { OP_SYSCALL,      "syscall",      1, AP },
-    { OP_NOP,          "nop",          0, 0 },
-    { OP_EMIT_BYTES,   "emit_bytes",   1, OS },
-    { OP_ORG,          "org",          1, OS },
-    { OP_ALIGN,        "align",        1, OS },
-    { OP_INT,          "int",          1, CD | OS },
-    { OP_CLI,          "cli",          0, CD | OS },
-    { OP_STI,          "sti",          0, CD | OS },
-    { OP_HLT,          "hlt",          0, CD | OS },
-    { OP_IN,           "in",           2, CD | OS },
-    { OP_OUT,          "out",          2, CD | OS }
+    { OP_COMMENT,      "comment",      1, 0, { T, 0, 0 } },
+    { OP_LABEL,        "label",        1, 0, { L, 0, 0 } },
+    { OP_COPY,         "copy",         2, 0, { DST, SRC, 0 } },
+    { OP_ADD,          "add",          2, 0, { DST, SRC, 0 } },
+    { OP_SUB,          "sub",          2, 0, { DST, SRC, 0 } },
+    { OP_MUL_S,        "mul_s",        2, 0, { DST, SRC, 0 } },
+    { OP_MUL_U,        "mul_u",        2, 0, { DST, SRC, 0 } },
+    { OP_DIV_S,        "div_s",        2, 0, { DST, SRC, 0 } },
+    { OP_DIV_U,        "div_u",        2, 0, { DST, SRC, 0 } },
+    { OP_MOD_S,        "mod_s",        2, 0, { DST, SRC, 0 } },
+    { OP_MOD_U,        "mod_u",        2, 0, { DST, SRC, 0 } },
+    { OP_NEG,          "neg",          1, 0, { DST, 0, 0 } },
+    { OP_SHL,          "shl",          2, 0, { DST, SRC, 0 } },
+    { OP_SHR,          "shr",          2, 0, { DST, SRC, 0 } },
+    { OP_SAR,          "sar",          2, 0, { DST, SRC, 0 } },
+    { OP_ROL,          "rol",          2, 0, { DST, SRC, 0 } },
+    { OP_ROR,          "ror",          2, 0, { DST, SRC, 0 } },
+    { OP_AND,          "and",          2, 0, { DST, SRC, 0 } },
+    { OP_OR,           "or",           2, 0, { DST, SRC, 0 } },
+    { OP_XOR,          "xor",          2, 0, { DST, SRC, 0 } },
+    { OP_NOT,          "not",          1, 0, { DST, 0, 0 } },
+    { OP_BT,           "bt",           2, 0, { DST, SRC, 0 } },
+    { OP_BTS,          "bts",          2, 0, { DST, SRC, 0 } },
+    { OP_BTR,          "btr",          2, 0, { DST, SRC, 0 } },
+    { OP_SEXT,         "sext",         2, 0, { DST, DR, 0 } },
+    { OP_ZEXT,         "zext",         2, 0, { DST, DR, 0 } },
+    { OP_XCHG,         "xchg",         2, 0, { DST, DST, 0 } },
+    { OP_ADDR,         "addr",         2, 0, { DST, D, 0 } },
+    { OP_LOAD_IND,     "load_ind",     2, 0, { DST, DR, 0 } },
+    { OP_STORE_IND,    "store_ind",    2, 0, { DR, SRC, 0 } },
+    { OP_CMP,          "cmp",          2, 0, { SRC, SRC, 0 } },
+    { OP_JCC,          "jcc",          1, 0, { L, 0, 0 } },
+    { OP_JMP,          "jmp",          1, 0, { L|DR, 0, 0 } },
+    { OP_CALL,         "call",         1, 0, { L|DR, 0, 0 } },
+    { OP_RET,          "ret",          0, 0, { 0, 0, 0 } },
+    { OP_PUSH,         "push",         1, OS, { SRC, 0, 0 } },
+    { OP_POP,          "pop",          1, OS, { DST, 0, 0 } },
+    { OP_CALL_ROUTINE, "call_routine", 1, 0, { RT, 0, 0 } },
+    { OP_CALL_EXTERN,  "call_extern",  1, AP, { EX, 0, 0 } },
+    { OP_SYSCALL,      "syscall",      1, AP, { I|D, 0, 0 } },
+    { OP_NOP,          "nop",          0, 0, { 0, 0, 0 } },
+    { OP_EMIT_BYTES,   "emit_bytes",   1, OS, { T, 0, 0 } },
+    { OP_ORG,          "org",          1, OS, { I, 0, 0 } },
+    { OP_ALIGN,        "align",        1, OS, { I, 0, 0 } },
+    { OP_INT,          "int",          1, CD | OS, { I, 0, 0 } },
+    { OP_CLI,          "cli",          0, CD | OS, { 0, 0, 0 } },
+    { OP_STI,          "sti",          0, CD | OS, { 0, 0, 0 } },
+    { OP_HLT,          "hlt",          0, CD | OS, { 0, 0, 0 } },
+    { OP_IN,           "in",           2, CD | OS, { R, I|R, 0 } },
+    { OP_OUT,          "out",          2, CD | OS, { I|R, R, 0 } },
 };
+
+const char *const x86_64_registers[] = {
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+    "eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp",
+    "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d",
+    "ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
+    "al", "bl", "cl", "dl", "ah", "bh", "ch", "dh",
+    "sil", "dil", "bpl", "spl",
+    "cs", "ds", "es", "fs", "gs", "ss",
+    "cr0", "cr2", "cr3", "cr4",
+    NULL
+};
+
+int is_x86_64_register(const char *name)
+{
+    int i;
+
+    if (name == NULL) return 0;
+    for (i = 0; x86_64_registers[i] != NULL; i++) {
+        if (strcmp(x86_64_registers[i], name) == 0) return 1;
+    }
+    return 0;
+}
 
 const OpInfo *op_info(OpCode op)
 {

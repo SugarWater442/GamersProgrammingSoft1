@@ -10,16 +10,42 @@
 - 対象: Linux (Windows では WSL2 の上で動かします)
 - ライセンス: MIT
 
-## 今できること (段階 1・2)
+## 今できること (段階 1〜3)
 
-- やわらかい緑のテーマのウィンドウ
-- 日本語 / English の切り替え (右上。選んだ言語は次回も使われます)
-- プロジェクトファイル (`.gps1`) を開いて、ファイル・構造体・データ・ルーチンの一覧と、
-  選んだものの性質 (識別ID・型・サイズなど) を表示
-- コア部分: 識別ID の割り当て、データ・ルーチンの登録、構造体と多次元配列、
-  スコープ、保存と読み込み (画面なしのテスト付き)
+- やわらかい緑のテーマのウィンドウ、日本語 / English の切り替え (右上)
+- プロジェクトの新規作成 (OS内のソフト用 / OS開発用)、開く、保存 (`.gps1`)
+- **ルーチン編集画面**
+  - 行 (プログラムチップ) をクリックすると、その行を編集できます
+  - 行と行の間をクリックすると、そこに新しい行を入れられます
+    (マウスを乗せると行間がだんだん色付きます)
+  - 命令は一覧から選びます。検索欄に「加算」や「add」と打つと絞り込めます
+  - データ・ラベル・ルーチンは名前を打つと絞り込まれる一覧から選びます
+    (例: `v` と打つと `v` で始まる名前が先、`v` を含む名前が後に並びます)。
+    数値 (`10`、`0x1F`、`-3`) やレジスタ (`rax` など) もそのまま打てます
+  - 行をドラッグして行間に落とすと並べ替え
+  - Shift+クリックで複数行を選択、Ctrl+C / Ctrl+X / Ctrl+V でコピー・切り取り・貼り付け、
+    Delete で削除、↑↓ で選択を移動、Insert で行間を選択
+  - Ctrl+Z で元に戻す、Ctrl+Y (Ctrl+Shift+Z) でやり直す
+  - おかしな行 (未設定のオペランド、スコープの外のデータなど) には ⚠ が付きます
+- 左の「＋」から、ルーチン・データ・ファイルを登録できます。
+  選ぶと下のパネルで名前・型・配列の要素数・スコープなどを変えられます
+- 識別ID はいつでも一覧と下のパネルで確認できます
 
-ルーチン編集画面は段階 3、コード生成 (ELF の出力) は段階 4 で作ります。
+構造体の編集画面はまだありません (サンプルの構造体を表示できます)。
+コード生成 (ELF の出力) は段階 4 で作ります。
+
+### キー操作
+
+| キー | 動き |
+|---|---|
+| ↑ / ↓ | 選んでいる行を動かす (Shift で範囲を広げる) |
+| Insert | 選んでいる行の前の行間を選ぶ |
+| Delete | 選んでいる行を削除 |
+| Ctrl+C / Ctrl+X / Ctrl+V | 行のコピー / 切り取り / 貼り付け |
+| Ctrl+Z / Ctrl+Y | 元に戻す / やり直す |
+| Ctrl+S / Ctrl+Shift+S | 保存 / 名前を付けて保存 |
+| Ctrl+O | 開く |
+| Esc | 選択をやめる |
 
 ## 必要なもの
 
@@ -119,16 +145,25 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
 - Runs on Linux (on Windows, use WSL2)
 - MIT License
 
-## What works now (stages 1 and 2)
+## What works now (stages 1 to 3)
 
-- Window with a soft green theme
-- Japanese / English switch (top right; remembered for next time)
-- Opens a project file (`.gps1`) and shows files, structs, data and routines,
-  plus the properties (ID, type, size, ...) of the selected item
-- Core: ID allocation, data and routine registration, structs and
-  multi-dimensional arrays, scopes, save and load (with headless tests)
+- Soft green window, Japanese / English switch (top right)
+- New project (applications on an OS / OS development), open, save (`.gps1`)
+- **Routine editor**
+  - Click a line (program chip) to edit it; click between lines to insert a new one
+    (the gap slowly lights up when you hover it)
+  - Pick instructions from a searchable palette ("add" etc.)
+  - Pick data, labels and routines from an incremental-search list
+    (names starting with what you typed come first, then names containing it).
+    Numbers (`10`, `0x1F`, `-3`) and registers (`rax`) can be typed directly
+  - Drag a line onto a gap to move it
+  - Shift+click for ranges, Ctrl+C / Ctrl+X / Ctrl+V, Delete, arrow keys, Insert
+  - Ctrl+Z undo, Ctrl+Y (Ctrl+Shift+Z) redo
+  - Lines with problems (missing operands, data out of scope, ...) get a ⚠ mark
+- Register routines, data and files with the "+" button and edit them in the bottom panel
+- IDs are always visible in the list and the bottom panel
 
-The routine editor comes in stage 3, code generation (ELF output) in stage 4.
+There is no struct editor yet. Code generation (ELF output) comes in stage 4.
 
 ## Requirements
 

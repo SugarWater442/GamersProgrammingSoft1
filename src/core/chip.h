@@ -76,6 +76,7 @@ typedef struct OpInfo {
     const char *keyword;     /* 保存ファイル用の名前 (英小文字) */
     int         noperands;   /* オペランドの数 */
     int         flags;       /* OPF_* */
+    int         kinds[3];    /* 各オペランドに使える種類 (OPK_BIT の組み合わせ) */
 } OpInfo;
 
 const OpInfo *op_info(OpCode op);
@@ -109,6 +110,14 @@ typedef enum OperandKind {
 
 #define CHIP_MAX_OPERANDS 3
 
+/* オペランドの種類をビットにしたもの (OpInfo.kinds 用) */
+#define OPK_BIT(k)  (1 << (k))
+
+/*
+ * ラベルのチップは opr[0] にラベル自身の識別ID (OPK_LABEL)、
+ * opr[1] にラベルの名前 (OPK_TEXT、無くてもよい) を持つ。
+ */
+
 typedef struct Operand {
     int        kind;   /* OperandKind */
     char      *ref;    /* 識別ID (OPK_DATA / LABEL / ROUTINE / EXTERN) */
@@ -121,6 +130,10 @@ typedef struct Chip {
     int     cond;                        /* CondCode (OP_JCC のとき) */
     Operand opr[CHIP_MAX_OPERANDS];
 } Chip;
+
+/* x86-64 のレジスタ名 (NULL で終わる) */
+extern const char *const x86_64_registers[];
+int is_x86_64_register(const char *name);
 
 void chip_init(Chip *c, int op);
 void chip_free(Chip *c);

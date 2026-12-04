@@ -71,3 +71,248 @@ target.arm64 = ARM64
 
 error = Error
 error.open = Could not open
+
+# ---- Stage 3: routine editor ----
+btn.new = New
+btn.open = Open
+btn.save = Save
+btn.save_as = Save as
+btn.undo = Undo (Ctrl+Z)
+btn.redo = Redo (Ctrl+Y)
+btn.copy = Copy
+btn.cut = Cut
+btn.delete_row = Delete this line
+btn.delete_rows = Delete
+btn.delete_item = Delete
+btn.edit_routine = Edit this routine
+
+new.app = New project (applications on an OS)
+new.os = New project (OS development)
+
+add.tooltip = Register
+add.routine = Register a routine
+add.data = Register data
+add.file = Create a file
+
+default.data = New data
+default.routine = New routine
+default.main_routine = Main
+default.file = New file
+
+editor.no_routine = Select a routine in the list on the left.
+editor.gap_tip = Click to insert a new line here
+
+panel.insert_title = Insert a line before line %d
+panel.insert_search = Find an instruction (e.g. add)
+panel.insert_hint = Click an instruction to insert it. Drag a line onto a gap to move it.
+panel.row_title = Line %d
+panel.range_title = %d lines selected
+panel.range_hint = Ctrl+C copy, Ctrl+X cut, Ctrl+V paste, Delete removes the lines.
+panel.op = Instruction
+panel.cond = Condition
+panel.label_name = Label name
+panel.data_title = Data
+panel.routine_title = Routine
+panel.file_title = File
+panel.struct_title = Struct
+panel.extern_title = External routine
+panel.dims_hint = For an array, the element counts (e.g. 20,30)
+panel.uses_hint = e.g. rbx,r12
+panel.file_hint = A file groups data and routines. The "file" scope means this group.
+panel.struct_hint = The struct editor comes in a later stage.
+panel.hint_editor = Click a line to edit it, or click between lines to insert a new one.
+
+props.dims = Array size
+props.role = Role
+role.local = Local variable
+role.param = Parameter
+role.return = Return value
+
+pick.op = Find an instruction
+pick.operand = Type a name, number or register
+pick.nothing = Nothing found
+pick.kind.imm = number
+pick.kind.reg = register
+pick.kind.label = label
+pick.kind.routine = routine
+pick.kind.extern = external routine
+
+opr.generic = Operand %d
+opr.unset = (not set)
+label.unnamed = label %s
+label.default_name = label%d
+
+msg.copied = Copied %d lines
+msg.saved = Saved
+msg.bad_dims = The array size is not valid
+msg.cannot_delete = Cannot delete
+msg.no_routine = Register a routine first
+error.save = Could not save
+file.filter = Project files (*.gps1)
+
+confirm.message = There are unsaved changes. Save them?
+confirm.save = Save
+confirm.discard = Don't save
+confirm.cancel = Cancel
+
+op.comment = Comment
+op.label = Label
+op.copy = Copy
+op.add = Add
+op.sub = Subtract
+op.mul_s = Multiply (signed)
+op.mul_u = Multiply (unsigned)
+op.div_s = Divide (signed)
+op.div_u = Divide (unsigned)
+op.mod_s = Remainder (signed)
+op.mod_u = Remainder (unsigned)
+op.neg = Negate
+op.shl = Shift left
+op.shr = Shift right
+op.sar = Arithmetic shift right
+op.rol = Rotate left
+op.ror = Rotate right
+op.and = AND
+op.or = OR
+op.xor = XOR
+op.not = NOT
+op.bt = Bit test
+op.bts = Bit set
+op.btr = Bit clear
+op.sext = Sign extend
+op.zext = Zero extend
+op.xchg = Exchange
+op.addr = Get address
+op.load_ind = Load indirect
+op.store_ind = Store indirect
+op.cmp = Compare
+op.jcc = Conditional jump
+op.jmp = Jump
+op.call = Call
+op.ret = Return
+op.push = Push
+op.pop = Pop
+op.call_routine = Call routine
+op.call_extern = Call external routine
+op.syscall = System call
+op.nop = No operation
+op.emit_bytes = Embed bytes
+op.org = Origin (ORG)
+op.align = Align (ALIGN)
+op.int = Interrupt (INT)
+op.cli = Disable interrupts (CLI)
+op.sti = Enable interrupts (STI)
+op.hlt = Halt (HLT)
+op.in = Port input (IN)
+op.out = Port output (OUT)
+
+fmt.comment = // {a}
+fmt.label = ◆ {name}
+fmt.copy = {a} = {b}
+fmt.add = {a} += {b}
+fmt.sub = {a} -= {b}
+fmt.mul_s = {a} *= {b}   (signed)
+fmt.mul_u = {a} *= {b}   (unsigned)
+fmt.div_s = {a} /= {b}   (signed)
+fmt.div_u = {a} /= {b}   (unsigned)
+fmt.mod_s = {a} %= {b}   (signed)
+fmt.mod_u = {a} %= {b}   (unsigned)
+fmt.neg = {a} = -{a}
+fmt.shl = {a} <<= {b}
+fmt.shr = {a} >>= {b}
+fmt.sar = {a} >>= {b}   (arithmetic)
+fmt.rol = rotate {a} left by {b}
+fmt.ror = rotate {a} right by {b}
+fmt.and = {a} &= {b}
+fmt.or = {a} |= {b}
+fmt.xor = {a} ^= {b}
+fmt.not = {a} = ~{a}
+fmt.bt = test bit {b} of {a}
+fmt.bts = set bit {b} of {a}
+fmt.btr = clear bit {b} of {a}
+fmt.sext = {a} = sign extend ({b})
+fmt.zext = {a} = zero extend ({b})
+fmt.xchg = swap {a} and {b}
+fmt.addr = {a} = address of {b}
+fmt.load_ind = {a} = [{b}]
+fmt.store_ind = [{a}] = {b}
+fmt.cmp = compare {a} with {b}
+fmt.jcc = if {cond}, jump to {a}
+fmt.jmp = jump to {a}
+fmt.call = call {a}
+fmt.ret = return
+fmt.push = push {a}
+fmt.pop = pop {a}
+fmt.call_routine = call: {a}
+fmt.call_extern = call external: {a}
+fmt.syscall = system call: {a}
+fmt.nop = no operation
+fmt.emit_bytes = embed bytes: {a}
+fmt.org = origin: {a}
+fmt.align = align: {a}
+fmt.int = interrupt: {a}
+fmt.cli = disable interrupts (CLI)
+fmt.sti = enable interrupts (STI)
+fmt.hlt = halt (HLT)
+fmt.in = {a} = input from port {b}
+fmt.out = output {b} to port {a}
+
+opr.comment.a = Comment
+opr.copy.a = Destination
+opr.copy.b = Source
+opr.add.a = Target
+opr.add.b = Amount
+opr.sub.a = Target
+opr.sub.b = Amount
+opr.cmp.a = Value 1
+opr.cmp.b = Value 2
+opr.jcc.a = Jump to
+opr.jmp.a = Jump to
+opr.call.a = Call target
+opr.call_routine.a = Routine
+opr.call_extern.a = External routine
+opr.syscall.a = System call number
+opr.emit_bytes.a = Bytes (e.g. 0x55 0xAA)
+opr.org.a = Address
+opr.align.a = Boundary (bytes)
+opr.int.a = Interrupt number
+opr.push.a = Value
+opr.pop.a = Destination
+opr.addr.a = Destination
+opr.addr.b = Data
+opr.load_ind.a = Destination
+opr.load_ind.b = Address
+opr.store_ind.a = Address
+opr.store_ind.b = Value
+opr.shl.b = Bits
+opr.shr.b = Bits
+opr.sar.b = Bits
+opr.rol.b = Bits
+opr.ror.b = Bits
+opr.bt.b = Bit number
+opr.bts.b = Bit number
+opr.btr.b = Bit number
+
+cond.none = (no condition)
+cond.eq = equal
+cond.ne = not equal
+cond.lt_s = less (signed)
+cond.le_s = less or equal (signed)
+cond.gt_s = greater (signed)
+cond.ge_s = greater or equal (signed)
+cond.lt_u = less (unsigned)
+cond.le_u = less or equal (unsigned)
+cond.gt_u = greater (unsigned)
+cond.ge_u = greater or equal (unsigned)
+
+chk.1 = Unknown instruction
+chk.2 = Operand %d is not set
+chk.3 = Operand %d cannot be of this kind
+chk.4 = Condition is not set
+chk.5 = Data %s not found
+chk.6 = Data "%s" is not visible from this routine (out of scope)
+chk.7 = Label %s is not in this routine
+chk.8 = Routine %s not found
+chk.9 = Routine "%s" is not visible from this routine (out of scope)
+chk.10 = External routine %s not found
+chk.11 = Unknown register %s

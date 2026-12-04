@@ -71,3 +71,253 @@ target.arm64 = ARM64
 
 error = エラー
 error.open = 開けませんでした
+
+# ---- 段階 3: ルーチン編集画面 ----
+btn.new = 新規
+btn.open = 開く
+btn.save = 保存
+btn.save_as = 名前を付けて保存
+btn.undo = 元に戻す (Ctrl+Z)
+btn.redo = やり直す (Ctrl+Y)
+btn.copy = コピー
+btn.cut = 切り取り
+btn.delete_row = この行を削除
+btn.delete_rows = 削除
+btn.delete_item = 削除
+btn.edit_routine = このルーチンを編集
+
+new.app = 新しいプロジェクト (OS内のソフト用)
+new.os = 新しいプロジェクト (OS開発用)
+
+add.tooltip = 登録する
+add.routine = ルーチンを登録
+add.data = データを登録
+add.file = ファイルを作る
+
+default.data = 新しいデータ
+default.routine = 新しいルーチン
+default.main_routine = メイン
+default.file = 新しいファイル
+
+editor.no_routine = 左の一覧からルーチンを選んでください。
+editor.gap_tip = クリックすると、ここに新しい行を入れられます
+
+panel.insert_title = %d 行目の前に行を入れる
+panel.insert_search = 命令を探す (例: 加算、add)
+panel.insert_hint = 押した命令の行が入ります。行をドラッグして行間に落とすと並べ替えられます。
+panel.row_title = %d 行目
+panel.range_title = %d 行を選んでいます
+panel.range_hint = Ctrl+C でコピー、Ctrl+X で切り取り、Ctrl+V で貼り付け、Delete で削除します。
+panel.op = 命令
+panel.cond = 条件
+panel.label_name = ラベルの名前
+panel.data_title = データ
+panel.routine_title = ルーチン
+panel.file_title = ファイル
+panel.struct_title = 構造体
+panel.extern_title = 外部ルーチン
+panel.dims_hint = 配列にするときは要素数 (例: 20,30)
+panel.uses_hint = 例: rbx,r12
+panel.file_hint = ファイルは、データやルーチンをまとめるグループです。ファイルのスコープはこの単位です。
+panel.struct_hint = 構造体の編集画面は、この後の段階で作ります。
+panel.hint_editor = 行をクリックすると編集、行と行の間をクリックすると新しい行を入れられます。
+
+props.dims = 配列の要素数
+props.role = 役割
+role.local = ローカル変数
+role.param = 引数
+role.return = 戻り値
+
+pick.op = 命令を探す
+pick.operand = 名前・数値・レジスタを入力
+pick.nothing = 見つかりません
+pick.kind.imm = 数値
+pick.kind.reg = レジスタ
+pick.kind.label = ラベル
+pick.kind.routine = ルーチン
+pick.kind.extern = 外部ルーチン
+
+opr.generic = オペランド %d
+opr.unset = (未設定)
+label.unnamed = ラベル %s
+label.default_name = ラベル%d
+
+msg.copied = %d 行をコピーしました
+msg.saved = 保存しました
+msg.bad_dims = 要素数の書き方が正しくありません
+msg.cannot_delete = 削除できません
+msg.no_routine = 先にルーチンを登録してください
+error.save = 保存できませんでした
+file.filter = プロジェクトファイル (*.gps1)
+
+confirm.message = 変更が保存されていません。保存しますか?
+confirm.save = 保存する
+confirm.discard = 保存しない
+confirm.cancel = キャンセル
+
+# ---- 命令の名前 ----
+op.comment = コメント
+op.label = ラベル
+op.copy = コピー
+op.add = 加算
+op.sub = 減算
+op.mul_s = 乗算 (符号あり)
+op.mul_u = 乗算 (符号なし)
+op.div_s = 除算 (符号あり)
+op.div_u = 除算 (符号なし)
+op.mod_s = 割った余り (符号あり)
+op.mod_u = 割った余り (符号なし)
+op.neg = 符号反転
+op.shl = 左シフト
+op.shr = 右シフト
+op.sar = 算術右シフト
+op.rol = 左ローテート
+op.ror = 右ローテート
+op.and = AND演算
+op.or = OR演算
+op.xor = XOR演算
+op.not = NOT
+op.bt = ビットテスト
+op.bts = ビットセット
+op.btr = ビットクリア
+op.sext = 符号拡張
+op.zext = ゼロ拡張
+op.xchg = 交換
+op.addr = アドレス取得
+op.load_ind = 間接読み込み
+op.store_ind = 間接書き込み
+op.cmp = 比較
+op.jcc = 条件ジャンプ
+op.jmp = ジャンプ
+op.call = コール
+op.ret = リターン
+op.push = プッシュ
+op.pop = ポップ
+op.call_routine = ルーチン呼び出し
+op.call_extern = 外部ルーチン呼び出し
+op.syscall = システムコール
+op.nop = 何もしない
+op.emit_bytes = データ埋め込み
+op.org = 位置指定 (ORG)
+op.align = 位置合わせ (ALIGN)
+op.int = 割り込み (INT)
+op.cli = 割り込み禁止 (CLI)
+op.sti = 割り込み許可 (STI)
+op.hlt = 停止 (HLT)
+op.in = ポート入力 (IN)
+op.out = ポート出力 (OUT)
+
+# ---- 行の表示 ({a} {b} はオペランド) ----
+fmt.comment = // {a}
+fmt.label = ◆ {name}
+fmt.copy = {a} = {b}
+fmt.add = {a} += {b}
+fmt.sub = {a} -= {b}
+fmt.mul_s = {a} *= {b}   (符号あり)
+fmt.mul_u = {a} *= {b}   (符号なし)
+fmt.div_s = {a} /= {b}   (符号あり)
+fmt.div_u = {a} /= {b}   (符号なし)
+fmt.mod_s = {a} %= {b}   (符号あり)
+fmt.mod_u = {a} %= {b}   (符号なし)
+fmt.neg = {a} = -{a}
+fmt.shl = {a} <<= {b}
+fmt.shr = {a} >>= {b}
+fmt.sar = {a} >>= {b}   (算術)
+fmt.rol = {a} を {b} ビット左ローテート
+fmt.ror = {a} を {b} ビット右ローテート
+fmt.and = {a} &= {b}
+fmt.or = {a} |= {b}
+fmt.xor = {a} ^= {b}
+fmt.not = {a} = ~{a}
+fmt.bt = {a} のビット {b} を調べる
+fmt.bts = {a} のビット {b} を 1 にする
+fmt.btr = {a} のビット {b} を 0 にする
+fmt.sext = {a} = 符号拡張 ({b})
+fmt.zext = {a} = ゼロ拡張 ({b})
+fmt.xchg = {a} と {b} を交換
+fmt.addr = {a} = {b} のアドレス
+fmt.load_ind = {a} = [{b}]
+fmt.store_ind = [{a}] = {b}
+fmt.cmp = {a} と {b} を比較
+fmt.jcc = {cond} なら {a} へジャンプ
+fmt.jmp = {a} へジャンプ
+fmt.call = コール: {a}
+fmt.ret = リターン
+fmt.push = プッシュ: {a}
+fmt.pop = ポップ: {a}
+fmt.call_routine = 呼び出し: {a}
+fmt.call_extern = 外部呼び出し: {a}
+fmt.syscall = システムコール: {a}
+fmt.nop = 何もしない
+fmt.emit_bytes = データ埋め込み: {a}
+fmt.org = 位置指定: {a}
+fmt.align = 位置合わせ: {a}
+fmt.int = 割り込み: {a}
+fmt.cli = 割り込み禁止 (CLI)
+fmt.sti = 割り込み許可 (STI)
+fmt.hlt = 停止 (HLT)
+fmt.in = {a} = ポート {b} から入力
+fmt.out = ポート {a} へ {b} を出力
+
+# ---- オペランドの欄の名前 ----
+opr.comment.a = コメント
+opr.copy.a = コピー先
+opr.copy.b = コピー元
+opr.add.a = 足される側
+opr.add.b = 足す数
+opr.sub.a = 引かれる側
+opr.sub.b = 引く数
+opr.cmp.a = 比べるもの 1
+opr.cmp.b = 比べるもの 2
+opr.jcc.a = ジャンプ先
+opr.jmp.a = ジャンプ先
+opr.call.a = コール先
+opr.call_routine.a = 呼び出すルーチン
+opr.call_extern.a = 呼び出す外部ルーチン
+opr.syscall.a = システムコール番号
+opr.emit_bytes.a = バイト列 (例: 0x55 0xAA)
+opr.org.a = アドレス
+opr.align.a = 境界 (バイト)
+opr.int.a = 割り込み番号
+opr.push.a = 積むもの
+opr.pop.a = 取り出し先
+opr.addr.a = 入れる先
+opr.addr.b = アドレスを取るデータ
+opr.load_ind.a = 入れる先
+opr.load_ind.b = アドレス
+opr.store_ind.a = アドレス
+opr.store_ind.b = 書き込む値
+opr.shl.b = ビット数
+opr.shr.b = ビット数
+opr.sar.b = ビット数
+opr.rol.b = ビット数
+opr.ror.b = ビット数
+opr.bt.b = ビット番号
+opr.bts.b = ビット番号
+opr.btr.b = ビット番号
+
+# ---- 条件 ----
+cond.none = (条件なし)
+cond.eq = 等しい
+cond.ne = 等しくない
+cond.lt_s = より小さい (符号あり)
+cond.le_s = 以下 (符号あり)
+cond.gt_s = より大きい (符号あり)
+cond.ge_s = 以上 (符号あり)
+cond.lt_u = より小さい (符号なし)
+cond.le_u = 以下 (符号なし)
+cond.gt_u = より大きい (符号なし)
+cond.ge_u = 以上 (符号なし)
+
+# ---- 行のチェック ----
+chk.1 = 知らない命令です
+chk.2 = オペランド %d が未設定です
+chk.3 = オペランド %d にはこの種類を使えません
+chk.4 = 条件が未設定です
+chk.5 = データ %s が見つかりません
+chk.6 = データ「%s」はこのルーチンからは見えません (スコープの外)
+chk.7 = ラベル %s はこのルーチンの中にありません
+chk.8 = ルーチン %s が見つかりません
+chk.9 = ルーチン「%s」はこのルーチンからは見えません (スコープの外)
+chk.10 = 外部ルーチン %s が見つかりません
+chk.11 = レジスタ %s はありません

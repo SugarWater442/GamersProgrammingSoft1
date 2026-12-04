@@ -17,7 +17,7 @@ endstruct
 routine id=00004 name="メイン" module=00000 scope=global conv=sysv
   chip op=comment a="text:スコアを 10 回 5 ずつ増やす"
   chip op=copy a="data:00009" b="imm:0"
-  chip op=label a="label:0000b"
+  chip op=label a="label:0000b" b="text:ループ"
   chip op=add a="data:00006" b="imm:5"
   chip op=add a="data:00009" b="imm:1"
   chip op=cmp a="data:00009" b="imm:10"

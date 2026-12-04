@@ -20,14 +20,19 @@ CORE_SRC = src/core/util.c \
            src/core/types.c \
            src/core/chip.c \
            src/core/project.c \
-           src/core/projfile.c
+           src/core/projfile.c \
+           src/core/edit.c
 
 UI_SRC   = src/ui/main.c \
            src/ui/mainwin.c \
            src/ui/theme.c \
            src/ui/i18n.c \
            src/ui/paths.c \
-           src/ui/settings.c
+           src/ui/settings.c \
+           src/ui/editor.c \
+           src/ui/panel.c \
+           src/ui/picker.c \
+           src/ui/chiptext.c
 
 CORE_OBJ = $(CORE_SRC:%.c=$(BUILD)/%.o)
 UI_OBJ   = $(UI_SRC:%.c=$(BUILD)/%.o)

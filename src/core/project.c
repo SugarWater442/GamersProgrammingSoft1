@@ -13,6 +13,7 @@
 #include "util.h"
 #include "ident.h"
 #include "project.h"
+#include "edit.h"
 
 /* ================================================================
  * 名前用の文字列
@@ -778,93 +779,19 @@ static void check_type(const Project *p, const char *what, const char *id,
     }
 }
 
-/* ルーチン r の中から、識別ID id のデータが見えるか */
-static int data_visible(const DataItem *d, const Routine *r)
-{
-    if (d->scope == SCOPE_GLOBAL) return 1;
-    if (d->scope == SCOPE_FILE) return strcmp(d->module_id, r->module_id) == 0;
-    return strcmp(d->routine_id, r->id) == 0;
-}
-
-static int label_in_routine(const Routine *r, const char *id)
-{
-    int j;
-
-    for (j = 0; j < r->nchips; j++) {
-        if (r->chips[j].op == OP_LABEL && r->chips[j].opr[0].ref != NULL
-            && strcmp(r->chips[j].opr[0].ref, id) == 0) return 1;
-    }
-    return 0;
-}
-
 static void check_chips(const Project *p, const Routine *r,
                         StrBuf *out, int *count)
 {
     int j;
-    int k;
-    const Chip *c;
-    const Operand *o;
-    const DataItem *d;
-    const Routine *callee;
+    ChipCheck chk;
 
     for (j = 0; j < r->nchips; j++) {
-        c = &r->chips[j];
-        if (op_info((OpCode)c->op) == NULL) {
-            sb_printf(out, "routine %s line %d: unknown instruction\n", r->id, j + 1);
-            (*count)++;
-            continue;
-        }
-        if (c->op == OP_JCC && (c->cond <= COND_NONE || c->cond >= COND__COUNT)) {
-            sb_printf(out, "routine %s line %d: condition missing\n", r->id, j + 1);
-            (*count)++;
-        }
-        if (c->op == OP_LABEL) continue;
-        for (k = 0; k < CHIP_MAX_OPERANDS; k++) {
-            o = &c->opr[k];
-            switch (o->kind) {
-            case OPK_DATA:
-                d = project_find_data(p, o->ref);
-                if (d == NULL) {
-                    sb_printf(out, "routine %s line %d: data %s not found\n",
-                              r->id, j + 1, o->ref);
-                    (*count)++;
-                } else if (!data_visible(d, r)) {
-                    sb_printf(out, "routine %s line %d: data %s is out of scope\n",
-                              r->id, j + 1, o->ref);
-                    (*count)++;
-                }
-                break;
-            case OPK_LABEL:
-                if (!label_in_routine(r, o->ref)) {
-                    sb_printf(out, "routine %s line %d: label %s not in this routine\n",
-                              r->id, j + 1, o->ref);
-                    (*count)++;
-                }
-                break;
-            case OPK_ROUTINE:
-                callee = project_find_routine(p, o->ref);
-                if (callee == NULL) {
-                    sb_printf(out, "routine %s line %d: routine %s not found\n",
-                              r->id, j + 1, o->ref);
-                    (*count)++;
-                } else if (callee->scope == SCOPE_FILE
-                           && strcmp(callee->module_id, r->module_id) != 0) {
-                    sb_printf(out, "routine %s line %d: routine %s is out of scope\n",
-                              r->id, j + 1, o->ref);
-                    (*count)++;
-                }
-                break;
-            case OPK_EXTERN:
-                if (project_find_extern(p, o->ref) == NULL) {
-                    sb_printf(out, "routine %s line %d: extern %s not found\n",
-                              r->id, j + 1, o->ref);
-                    (*count)++;
-                }
-                break;
-            default:
-                break;
-            }
-        }
+        project_check_chip(p, r, j, &chk);
+        if (chk.code == CHK_OK) continue;
+        sb_printf(out, "routine %s line %d: ", r->id, j + 1);
+        chip_check_describe(&chk, out);
+        sb_putc(out, '\n');
+        (*count)++;
     }
 }
 

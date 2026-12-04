@@ -15,6 +15,7 @@
 #include "../src/core/chip.h"
 #include "../src/core/project.h"
 #include "../src/core/projfile.h"
+#include "../src/core/edit.h"
 
 static int g_failed = 0;
 static int g_passed = 0;
@@ -479,6 +480,174 @@ static void test_sample_file(void)
     project_free(q);
 }
 
+/* r の行を命令の名前で並べた文字列にする ("copy,label,add") */
+static void ops_string(const Routine *r, StrBuf *sb)
+{
+    int i;
+
+    sb_clear(sb);
+    for (i = 0; i < r->nchips; i++) {
+        if (i > 0) sb_putc(sb, ',');
+        sb_puts(sb, op_info((OpCode)r->chips[i].op)->keyword);
+    }
+}
+
+static void add_op(Routine *r, int op)
+{
+    Chip c;
+
+    chip_init(&c, op);
+    routine_append_chip(r, &c);
+}
+
+static void test_edit(void)
+{
+    Sample s;
+    Routine *r;
+    StrBuf sb;
+    Chip c;
+    Chip *copied;
+    ChipCheck chk;
+    int dest;
+    const char *lname;
+    const Routine *owner;
+
+    printf("edit\n");
+    make_sample(&s);
+    sb_init(&sb);
+    r = project_add_routine(s.p, "編集", s.main_mod->id, SCOPE_GLOBAL, CC_NONE);
+
+    add_op(r, OP_NOP);   /* 0 */
+    add_op(r, OP_RET);   /* 1 */
+    chip_init(&c, OP_ADD);
+    routine_insert_chip(r, 1, &c);                  /* nop,add,ret */
+    chip_init(&c, OP_SUB);
+    routine_insert_chip(r, 0, &c);                  /* sub,nop,add,ret */
+    ops_string(r, &sb);
+    CHECK_STR(sb.buf, "sub,nop,add,ret");
+
+    dest = routine_move_chips(r, 0, 1, 4);          /* sub を末尾へ */
+    ops_string(r, &sb);
+    CHECK_STR(sb.buf, "nop,add,ret,sub");
+    CHECK(dest == 3);
+    dest = routine_move_chips(r, 2, 2, 0);          /* ret,sub を先頭へ */
+    ops_string(r, &sb);
+    CHECK_STR(sb.buf, "ret,sub,nop,add");
+    CHECK(dest == 0);
+    CHECK(routine_move_chips(r, 1, 2, 2) == -1);    /* 自分の中には動かせない */
+
+    routine_delete_chips(r, 1, 2);
+    ops_string(r, &sb);
+    CHECK_STR(sb.buf, "ret,add");
+
+    /* ラベル付きの塊をコピーして貼ると、ラベルとジャンプ先が新しい ID になる */
+    routine_delete_chips(r, 0, r->nchips);
+    chip_make_label(s.p, &c, "ループ");
+    routine_append_chip(r, &c);
+    chip_init(&c, OP_JMP);
+    operand_set_ref(&c.opr[0], OPK_LABEL, r->chips[0].opr[0].ref);
+    routine_append_chip(r, &c);
+    copied = routine_copy_chips(r, 0, 2);
+    routine_paste_chips(s.p, r, 2, copied, 2);
+    free_chip_array(copied, 2);
+    CHECK(r->nchips == 4);
+    CHECK(strcmp(r->chips[0].opr[0].ref, r->chips[2].opr[0].ref) != 0);
+    CHECK_STR(r->chips[3].opr[0].ref, r->chips[2].opr[0].ref);
+    CHECK_STR(r->chips[1].opr[0].ref, r->chips[0].opr[0].ref);
+    lname = project_label_name(s.p, r->chips[2].opr[0].ref, &owner);
+    CHECK_STR(lname, "ループ");
+    CHECK(owner == r);
+
+    /* 行ごとのチェック */
+    project_check_chip(s.p, r, 1, &chk);
+    CHECK(chk.code == CHK_OK);
+    chip_init(&c, OP_COPY);
+    operand_set_ref(&c.opr[0], OPK_DATA, s.score->id);
+    routine_append_chip(r, &c);                     /* 2 つ目が無い */
+    project_check_chip(s.p, r, 4, &chk);
+    CHECK(chk.code == CHK_MISSING_OPERAND && chk.arg == 1);
+    operand_set_ref(&r->chips[4].opr[1], OPK_LABEL, r->chips[0].opr[0].ref);
+    project_check_chip(s.p, r, 4, &chk);
+    CHECK(chk.code == CHK_BAD_OPERAND_KIND);       /* コピーにラベルは使えない */
+    operand_set_ref(&r->chips[4].opr[1], OPK_DATA, s.local->id);
+    project_check_chip(s.p, r, 4, &chk);
+    CHECK(chk.code == CHK_DATA_OUT_OF_SCOPE);       /* 別のルーチンのローカル */
+    operand_set_text(&r->chips[4].opr[1], OPK_REG, "rzz");
+    project_check_chip(s.p, r, 4, &chk);
+    CHECK(chk.code == CHK_BAD_REGISTER);
+    operand_set_text(&r->chips[4].opr[1], OPK_REG, "rax");
+    project_check_chip(s.p, r, 4, &chk);
+    CHECK(chk.code == CHK_OK);
+    chip_init(&c, OP_JCC);
+    operand_set_ref(&c.opr[0], OPK_LABEL, r->chips[0].opr[0].ref);
+    routine_append_chip(r, &c);
+    project_check_chip(s.p, r, 5, &chk);
+    CHECK(chk.code == CHK_NO_COND);
+
+    sb_free(&sb);
+    project_free(s.p);
+}
+
+static void test_search(void)
+{
+    Sample s;
+    SearchHit *hits;
+    int n;
+    TypeRef t;
+
+    printf("search\n");
+    make_sample(&s);
+    typeref_init(&t);
+    project_add_data(s.p, "velocity", s.main_mod->id, SCOPE_GLOBAL, NULL, DK_VAR, &t);
+    project_add_data(s.p, "Vx", s.main_mod->id, SCOPE_GLOBAL, NULL, DK_VAR, &t);
+    project_add_data(s.p, "max_v", s.main_mod->id, SCOPE_GLOBAL, NULL, DK_VAR, &t);
+    project_add_data(s.p, "スコア表示", s.main_mod->id, SCOPE_GLOBAL, NULL, DK_VAR, &t);
+
+    /* "v" で始まるものが先、"v" を含むものが後 */
+    n = project_search(s.p, "v", SK_DATA, NULL, &hits);
+    CHECK(n == 3);
+    if (n == 3) {
+        CHECK_STR(hits[0].name, "Vx");          /* 大文字小文字は区別しない */
+        CHECK_STR(hits[1].name, "velocity");
+        CHECK_STR(hits[2].name, "max_v");
+        CHECK(hits[2].rank == 2);
+    }
+    free(hits);
+
+    /* 日本語 */
+    n = project_search(s.p, "スコア", SK_DATA, NULL, &hits);
+    CHECK(n == 2);
+    free(hits);
+    n = project_search(s.p, "表示", SK_DATA, NULL, &hits);
+    CHECK(n == 1 && hits[0].rank == 2);
+    free(hits);
+
+    /* ID でも探せる */
+    n = project_search(s.p, s.score->id, SK_DATA, NULL, &hits);
+    CHECK(n >= 1 && strcmp(hits[0].id, s.score->id) == 0);
+    free(hits);
+
+    /* ルーチンの中から見えるものだけ: ファイルスコープのマップ (サブ) は見えない */
+    n = project_search(s.p, "マップ", SK_DATA, s.mainr, &hits);
+    CHECK(n == 0);
+    free(hits);
+    n = project_search(s.p, "i", SK_DATA, s.mainr, &hits);
+    CHECK(n >= 1 && strcmp(hits[0].id, s.local->id) == 0);
+    free(hits);
+
+    /* 空の検索は全部 */
+    n = project_search(s.p, "", SK_ROUTINE | SK_DATA, NULL, &hits);
+    CHECK(n == s.p->ndata + s.p->nroutines);
+    free(hits);
+
+    CHECK(name_match("velocity", "VEL") == 0);
+    CHECK(name_match("max_v", "v") == 1);
+    CHECK(name_match("abc", "x") == -1);
+
+    typeref_free(&t);
+    project_free(s.p);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_srcdir = argv[1];
@@ -488,6 +657,8 @@ int main(int argc, char **argv)
     test_project();
     test_save_load();
     test_load_errors();
+    test_edit();
+    test_search();
     test_sample_file();
 
     printf("\n%d passed, %d failed\n", g_passed, g_failed);
