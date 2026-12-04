@@ -76,7 +76,7 @@ void mcode_align(MCode *m, int sec, long align, unsigned char fill)
     s->size += pad;
 }
 
-void mcode_reloc(MCode *m, long at, long next, int sec, long off)
+void mcode_reloc(MCode *m, long at, long next, int sec, long off, int kind)
 {
     MReloc *r;
 
@@ -89,6 +89,7 @@ void mcode_reloc(MCode *m, long at, long next, int sec, long off)
     r->next = next;
     r->sec = sec;
     r->off = off;
+    r->kind = kind;
 }
 
 void mcode_line(MCode *m, int sec, long off, long len, const char *text)
@@ -126,11 +127,28 @@ int mcode_apply_relocs(MCode *m, const long long base[SEC__COUNT])
 
     for (i = 0; i < m->nrelocs; i++) {
         r = &m->relocs[i];
-        v = (base[r->sec] + r->off) - (base[SEC_TEXT] + r->next);
-        if (v < -2147483648LL || v > 2147483647LL) return -1;
         p = m->sec[SEC_TEXT].bytes + r->at;
+        switch (r->kind) {
+        case MR_REL16:
+            v = (base[r->sec] + r->off) - (base[SEC_TEXT] + r->next);
+            if (v < -32768 || v > 32767) return -1;
+            break;
+        case MR_ABS16:
+            v = base[r->sec] + r->off;
+            if (v < 0 || v > 0xFFFF) return -1;
+            break;
+        case MR_ABS32:
+            v = base[r->sec] + r->off;
+            if (v < 0 || v > 0xFFFFFFFFLL) return -1;
+            break;
+        default:
+            v = (base[r->sec] + r->off) - (base[SEC_TEXT] + r->next);
+            if (v < -2147483648LL || v > 2147483647LL) return -1;
+            break;
+        }
         p[0] = (unsigned char)(v & 0xff);
         p[1] = (unsigned char)((v >> 8) & 0xff);
+        if (r->kind == MR_REL16 || r->kind == MR_ABS16) continue;
         p[2] = (unsigned char)((v >> 16) & 0xff);
         p[3] = (unsigned char)((v >> 24) & 0xff);
     }

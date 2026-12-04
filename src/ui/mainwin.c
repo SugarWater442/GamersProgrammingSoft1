@@ -496,6 +496,7 @@ static void on_add_routine(GtkButton *b, gpointer data)
     r = project_add_routine(w->project, tr("default.routine"), default_module(w),
                             SCOPE_GLOBAL,
                             w->project->mode == MODE_OS ? CC_ORIGINAL : CC_NONE);
+    if (w->project->mode == MODE_OS) r->bits = 16;
     str_replace(&w->routine_id, r->id);
     after_add(w, r->id);
 }
@@ -646,8 +647,12 @@ static Project *make_new_project(int mode)
 
     p = project_new(tr("default.project"), mode, TARGET_X86_64);
     m = project_add_module(p, tr("default.module"));
-    project_add_routine(p, tr("default.main_routine"), m->id, SCOPE_GLOBAL,
-                        mode == MODE_OS ? CC_ORIGINAL : CC_SYSV);
+    {
+        Routine *r = project_add_routine(p, tr("default.main_routine"), m->id, SCOPE_GLOBAL,
+                                         mode == MODE_OS ? CC_ORIGINAL : CC_SYSV);
+        if (mode == MODE_OS) r->bits = 16;
+    }
+    if (mode == MODE_OS) p->boot = 1;
     p->dirty = 0;
     return p;
 }

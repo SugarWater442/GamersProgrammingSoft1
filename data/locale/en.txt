@@ -393,3 +393,21 @@ props.ret = Return value
 props.params = Arguments
 props.variadic = Variadic
 props.variadic_hint = Takes a variable number of arguments (like printf)
+
+# ---- Stage 6: OS development (16/32-bit code, boot sector) ----
+diag.24 = %s cannot be used in 16/32-bit code
+diag.25 = Register %s exists only in 64-bit code
+diag.26 = %s: 16/32-bit code has no scratch registers, so use a register here (for example, load it into ax first)
+diag.27 = Routine "%s": set the code size to 64-bit in application mode
+diag.28 = %s cannot hold an address in 16-bit code (use bx, si, di or bp)
+diag.29 = Routine "%s" is 16/32-bit, so its arguments and locals cannot live on the stack (use the original convention)
+diag.30 = The boot sector is too large (%s bytes, 510 at most)
+props.bits = Code size
+bits.16 = 16-bit (real mode, boot sector)
+bits.32 = 32-bit (protected mode)
+bits.64 = 64-bit (long mode)
+props.boot = Boot sector
+props.boot_hint = Make a boot sector (pad to 512 bytes and end with 55 AA)
+panel.project_title = Project settings
+panel.project_hint_os = OS development: the output is a .bin file (raw machine code). As a boot sector, the BIOS loads it at 0x7C00 and runs it. Each routine can choose its code size (16/32/64-bit).
+panel.project_hint_app = Application: the output is a Linux executable (ELF64).

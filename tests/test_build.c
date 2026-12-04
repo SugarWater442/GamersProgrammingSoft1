@@ -823,6 +823,183 @@ static void test_call_diags(void)
         "routine id=00002 name=\"x\" module=00000 scope=global conv=none\n") == DG_CHECK);
 }
 
+/* ルーチンのコードの大きさを bits にしてビルドし、最初の診断の番号を返す */
+static int narrow_diag(int bits, const char *data, const char *body, int boot)
+{
+    Project *p;
+    StrBuf sb;
+    DiagList dl;
+    int code;
+
+    p = make_project(MODE_OS, data, body, NULL);
+    if (p == NULL) return -1;
+    p->routines[0]->bits = bits;
+    p->boot = boot;
+    sb_init(&sb);
+    diag_init(&dl);
+    generate_listing(p, &sb, &dl);
+    code = dl.n > 0 ? dl.items[0].code : 0;
+    if (code != 0 && getenv("GPS1_TEST_VERBOSE")) print_diags(&dl);
+    sb_free(&sb);
+    diag_free(&dl);
+    project_free(p);
+    return code;
+}
+
+/* bits のルーチンを .bin にして、中身を buf に読む (長さを返す、失敗は -1) */
+static long narrow_bytes(int bits, const char *data, const char *body, int boot,
+                         unsigned char *buf, long size)
+{
+    Project *p;
+    char path[512];
+    BuildResult res;
+    DiagList dl;
+    FILE *f;
+    long n = -1;
+
+    p = make_project(MODE_OS, data, body, NULL);
+    if (p == NULL) return -1;
+    p->routines[0]->bits = bits;
+    p->boot = boot;
+    g_count++;
+    snprintf(path, sizeof(path), "%s/nb%d.gps1", g_outdir, g_count);
+    diag_init(&dl);
+    if (build_project(p, path, g_outdir, &res, &dl) == 0 && res.out_path != NULL) {
+        f = fopen(res.out_path, "rb");
+        if (f != NULL) {
+            n = (long)fread(buf, 1, (size_t)size, f);
+            fclose(f);
+        }
+    } else {
+        print_diags(&dl);
+    }
+    build_result_free(&res);
+    diag_free(&dl);
+    project_free(p);
+    return n;
+}
+
+static void test_narrow(void)
+{
+    unsigned char buf[1024];
+    long n;
+    Project *p;
+    StrBuf sb;
+    char err[256];
+    char path[512];
+
+    printf("16/32-bit code, boot sector\n");
+    /* 16 ビット: mov ax,0x1234 / mov eax,1 (66) / mov al,[bx] / jmp rel16 */
+    n = narrow_bytes(16, NULL,
+        "chip op=copy a=\"reg:ax\" b=\"imm:4660\"\n"
+        "chip op=copy a=\"reg:eax\" b=\"imm:1\"\n"
+        "chip op=load_ind a=\"reg:al\" b=\"reg:bx\"\n"
+        "chip op=copy a=\"reg:cr0\" b=\"reg:eax\"\n", 0, buf, sizeof(buf));
+    CHECK(n == 15);
+    if (n == 15) {
+        CHECK(buf[0] == 0xB8 && buf[1] == 0x34 && buf[2] == 0x12);
+        CHECK(buf[3] == 0x66 && buf[4] == 0xB8 && buf[5] == 1 && buf[8] == 0);
+        CHECK(buf[9] == 0x8A && buf[10] == 0x07);
+        CHECK(buf[11] == 0x0F && buf[12] == 0x22 && buf[13] == 0xC0);
+    }
+    /* 32 ビット: mov ax,1 (66) / mov eax,1 */
+    n = narrow_bytes(32, NULL,
+        "chip op=copy a=\"reg:ax\" b=\"imm:1\"\n"
+        "chip op=copy a=\"reg:eax\" b=\"imm:1\"\n", 0, buf, sizeof(buf));
+    CHECK(n == 10);                     /* 最後に ret (C3) が付く */
+    if (n == 10) {
+        CHECK(buf[0] == 0x66 && buf[1] == 0xB8);
+        CHECK(buf[4] == 0xB8 && buf[5] == 1);
+    }
+    /* ブートセクタ: 512 バイトで 55 AA で終わる */
+    n = narrow_bytes(16, NULL, "chip op=hlt\n", 1, buf, sizeof(buf));
+    CHECK(n == 512);
+    if (n == 512) CHECK(buf[0] == 0xF4 && buf[510] == 0x55 && buf[511] == 0xAA);
+    CHECK(narrow_diag(16, NULL, "chip op=emit_bytes a=\"text:"
+        "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\"\n"
+        "chip op=align a=\"imm:512\"\n"
+        "chip op=hlt\n", 1) == DG_BOOT_TOO_BIG);
+
+    /* 診断 */
+    CHECK(narrow_diag(16, NULL, "chip op=copy a=\"reg:rax\" b=\"imm:1\"\n", 0) == DG_REG_64ONLY);
+    CHECK(narrow_diag(32, NULL, "chip op=copy a=\"reg:r8d\" b=\"imm:1\"\n", 0) == DG_REG_64ONLY);
+    CHECK(narrow_diag(16, NULL, "chip op=load_ind a=\"reg:al\" b=\"reg:ax\"\n", 0) == DG_BAD_POINTER);
+    CHECK(narrow_diag(16, NULL, "chip op=syscall a=\"imm:60\"\n", 0) == DG_NOT_IN_BITS);
+    CHECK(narrow_diag(16,
+        "data id=00010 name=\"v\" module=00000 scope=global kind=var type=u16\n"
+        "data id=00011 name=\"w\" module=00000 scope=global kind=var type=u16\n",
+        "chip op=copy a=\"data:00010\" b=\"data:00011\"\n", 0) == DG_NEED_REG);
+    CHECK(narrow_diag(32, NULL, "chip op=copy a=\"reg:eax\" b=\"reg:eax\"\n", 0) == 0);
+    {
+        int c;
+        p = make_project(MODE_APP, NULL, "chip op=ret\n", NULL);
+        if (p != NULL) {
+            DiagList dl;
+            p->routines[0]->bits = 16;
+            sb_init(&sb);
+            diag_init(&dl);
+            generate_listing(p, &sb, &dl);
+            c = dl.n > 0 ? dl.items[0].code : 0;
+            CHECK(c == DG_BITS_IN_APP);
+            sb_free(&sb);
+            diag_free(&dl);
+            project_free(p);
+        }
+        CHECK(narrow_diag(16,
+            "data id=00010 name=\"x\" module=00000 scope=routine routine=00001 role=local kind=var type=u16\n",
+            "chip op=ret\n", 0) == DG_FRAME_BITS
+            || narrow_diag(16,
+            "data id=00010 name=\"x\" module=00000 scope=routine routine=00001 role=local kind=var type=u16\n",
+            "chip op=ret\n", 0) == DG_NEED_CONV);
+    }
+
+    /* 保存と読み込みで bits と boot が残る */
+    p = make_project(MODE_OS, NULL, "chip op=hlt\n", NULL);
+    if (p != NULL) {
+        Project *q;
+        p->routines[0]->bits = 32;
+        p->boot = 1;
+        sb_init(&sb);
+        project_write(p, &sb);
+        q = project_read(sb.buf, err, sizeof(err));
+        CHECK(q != NULL);
+        if (q != NULL) {
+            CHECK(q->boot == 1);
+            CHECK(q->routines[0]->bits == 32);
+            project_free(q);
+        }
+        sb_free(&sb);
+        project_free(p);
+    }
+
+    /* サンプル */
+    snprintf(path, sizeof(path), "%s/samples/boot.gps1", g_srcdir);
+    p = project_load(path, err, sizeof(err));
+    CHECK(p != NULL);
+    if (p != NULL) {
+        BuildResult res;
+        DiagList dl;
+        FILE *f;
+        g_count++;
+        snprintf(path, sizeof(path), "%s/boot%d.gps1", g_outdir, g_count);
+        diag_init(&dl);
+        CHECK(build_project(p, path, g_outdir, &res, &dl) == 0);
+        if (dl.n) print_diags(&dl);
+        if (res.out_path != NULL && (f = fopen(res.out_path, "rb")) != NULL) {
+            n = (long)fread(buf, 1, sizeof(buf), f);
+            fclose(f);
+            CHECK(n == 512 && buf[510] == 0x55 && buf[511] == 0xAA);
+        } else {
+            CHECK(0);
+        }
+        build_result_free(&res);
+        diag_free(&dl);
+        project_free(p);
+    } else {
+        printf("  %s\n", err);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_srcdir = argv[1];
@@ -838,6 +1015,7 @@ int main(int argc, char **argv)
     test_calls();
     test_extern();
     test_call_diags();
+    test_narrow();
 
     printf("\n%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

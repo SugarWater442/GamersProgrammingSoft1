@@ -30,12 +30,22 @@ typedef struct MSection {
     long           align;   /* セクションの先頭の境界 */
 } MSection;
 
-/* text の at から 4 バイトに「(sec の off の番地) - (text の next の番地)」を書く */
+/*
+ * 再配置の種類
+ *   MR_REL32 / MR_REL16 … text の at から 4 / 2 バイトに「(sec の off の番地) - (text の next の番地)」
+ *   MR_ABS32 / MR_ABS16 … text の at から 4 / 2 バイトに「sec の off の番地」そのもの (16/32 ビットのコード用)
+ */
+#define MR_REL32  0
+#define MR_REL16  1
+#define MR_ABS32  2
+#define MR_ABS16  3
+
 typedef struct MReloc {
     long at;
     long next;
     int  sec;
     long off;
+    int  kind;   /* MR_* */
 } MReloc;
 
 /* 一覧の 1 行 (len = 0 ならコメントや見出しだけの行) */
@@ -64,6 +74,7 @@ typedef struct MCode {
     long      entry;        /* プログラムの始まり (text の中の位置) */
     long      org;          /* OS開発用: 読み込まれる番地 (ORG) */
     int       bits;         /* 64 (将来 16 / 32 も) */
+    int       boot;         /* OS開発用: ブートセクタ (510 バイトまで埋めて 55 AA) */
     MImport  *imports;      /* 動的リンクする関数 (0 個なら静的な実行ファイル) */
     int       nimports;
 } MCode;
@@ -76,7 +87,7 @@ void mcode_put(MCode *m, int sec, const unsigned char *b, long n);
 /* セクションの大きさを align の倍数にそろえる (text は fill で埋める) */
 void mcode_align(MCode *m, int sec, long align, unsigned char fill);
 
-void mcode_reloc(MCode *m, long at, long next, int sec, long off);
+void mcode_reloc(MCode *m, long at, long next, int sec, long off, int kind);
 void mcode_line(MCode *m, int sec, long off, long len, const char *text);
 void mcode_import(MCode *m, const char *symbol, const char *library, long got);
 

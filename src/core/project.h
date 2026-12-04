@@ -103,6 +103,7 @@ typedef struct Routine {
     int    scope;        /* SCOPE_GLOBAL / SCOPE_FILE */
     int    conv;         /* CC_* */
     char  *uses;         /* 保存するレジスタ (カンマ区切り。NULL = なし) */
+    int    bits;         /* コードの大きさ: 16 / 32 / 64 (OS開発用のブートセクタなどは 16) */
     Chip  *chips;        /* プログラムチップの並び */
     int    nchips;
     int    cap;
@@ -129,6 +130,7 @@ typedef struct Project {
     int    target;        /* TARGET_* */
     char  *next_id;       /* 次に割り当てる識別ID */
     char  *entry_id;      /* プログラムの始まりのルーチン (NULL なら最初のルーチン) */
+    int    boot;          /* OS開発用: ブートセクタにする (510 バイトまで埋めて 55 AA を付ける) */
 
     Module     **modules;  int nmodules;  int cap_modules;
     StructDef  **structs;  int nstructs;  int cap_structs;

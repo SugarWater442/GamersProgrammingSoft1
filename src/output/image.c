@@ -285,6 +285,11 @@ int image_elf64(MCode *mc, long long base[SEC__COUNT], StrBuf *file)
     return 0;
 }
 
+long long image_flat_size(const MCode *mc, const long long base[SEC__COUNT])
+{
+    return base[SEC_BSS] - mc->org + mc->sec[SEC_BSS].size;
+}
+
 int image_flat(MCode *mc, long long base[SEC__COUNT], StrBuf *file)
 {
     long long org = mc->org;
@@ -308,5 +313,11 @@ int image_flat(MCode *mc, long long base[SEC__COUNT], StrBuf *file)
     }
     /* bss も 0 で埋めてファイルに入れる (読み込むだけで 0 になっているように) */
     if (mc->sec[SEC_BSS].size > 0) pad_to(file, base[SEC_BSS] - org + mc->sec[SEC_BSS].size);
+    /* ブートセクタ: 510 バイトまで 0 で埋め、最後の 2 バイトを 55 AA にする */
+    if (mc->boot) {
+        pad_to(file, 510);
+        sb_putc(file, (char)0x55);
+        sb_putc(file, (char)0xAA);
+    }
     return 0;
 }

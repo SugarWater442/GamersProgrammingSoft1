@@ -82,6 +82,7 @@ typedef struct IrFunc {
     char   *name;
     char   *routine_id;
     int     conv;
+    int     bits;         /* コードの大きさ (16 / 32 / 64) */
     IrInsn *insns;
     int     n;
     /* 入口と出口 */
@@ -122,6 +123,7 @@ typedef struct IrProgram {
     char    *entry_sym;      /* 始まりのルーチンの記号名 */
     IrImport *imports;
     int      nimports;
+    int      boot;           /* ブートセクタにする */
 } IrProgram;
 
 /* レジスタで渡す引数の数 (System V / システムコール規約。7 個目からはスタック) */

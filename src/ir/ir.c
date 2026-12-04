@@ -582,10 +582,13 @@ static void build_func(const Project *p, IrProgram *prog, const Routine *r, IrFu
     f->name = xstrdup(r->name);
     f->routine_id = xstrdup(r->id);
     f->conv = r->conv;
+    f->bits = r->bits ? r->bits : 64;
+    if (p->mode == MODE_APP && f->bits != 64) diag_add(dl, DG_BITS_IN_APP, r->id, -1, r->name);
     f->insns = (IrInsn *)xcalloc((size_t)(r->nchips + 1), sizeof(IrInsn));
     f->n = 0;
     build_uses(r, f);
     build_frame(p, r, f, dl);
+    if (f->has_frame && f->bits != 64) diag_add(dl, DG_FRAME_BITS, r->id, -1, r->name);
 
     for (j = 0; j < r->nchips; j++) {
         c = &r->chips[j];
@@ -644,6 +647,7 @@ int ir_build(const Project *p, IrProgram *prog, DiagList *dl)
     prog->mode = p->mode;
     prog->target = p->target;
     prog->name = xstrdup(p->name);
+    prog->boot = (p->mode == MODE_OS && p->boot);
 
     build_data(p, prog, dl);
 

@@ -52,9 +52,20 @@ static int generate(const Project *p, MCode *mc, long long base[SEC__COUNT],
         }
     }
     if (rc == 0) {
-        if (p->mode == MODE_OS) rc = image_flat(mc, base, file);
-        else rc = image_elf64(mc, base, file);
-        if (rc != 0) diag_add(dl, DG_TOO_FAR, NULL, -1, NULL);
+        if (p->mode == MODE_OS) {
+            rc = image_flat(mc, base, NULL);
+            if (rc == 0 && mc->boot && image_flat_size(mc, base) > 510) {
+                char n[32];
+                snprintf(n, sizeof(n), "%lld", image_flat_size(mc, base));
+                diag_add(dl, DG_BOOT_TOO_BIG, NULL, -1, n);
+                rc = -2;
+            } else if (rc == 0 && file != NULL) {
+                rc = image_flat(mc, base, file);
+            }
+        } else {
+            rc = image_elf64(mc, base, file);
+        }
+        if (rc == -1) diag_add(dl, DG_TOO_FAR, NULL, -1, NULL);
     }
     ir_free(&prog);
     return rc;
@@ -69,7 +80,8 @@ static void listing_header(const Project *p, const MCode *mc, const long long ba
     sb_puts(out, "; Gamer's Programming Soft 1 -- machine code listing\n");
     sb_printf(out, "; project: %s\n", p->name ? p->name : "");
     if (p->mode == MODE_OS)
-        sb_printf(out, "; format:  raw binary (.bin), org 0x%llx\n", (unsigned long long)mc->org);
+        sb_printf(out, "; format:  raw binary (.bin), org 0x%llx%s\n", (unsigned long long)mc->org,
+                  mc->boot ? ", boot sector (512 bytes, ends with 55 AA)" : "");
     else
         sb_printf(out, "; format:  ELF64 (Linux), entry 0x%llx\n",
                   (unsigned long long)(base[SEC_TEXT] + mc->entry));

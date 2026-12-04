@@ -12,7 +12,7 @@
 - 対象: Linux (Windows では WSL2 の上で動かします)
 - ライセンス: MIT
 
-## 今できること (段階 1〜5)
+## 今できること (段階 1〜6)
 
 - やわらかい緑のテーマのウィンドウ、日本語 / English の切り替え (右上)
 - プロジェクトの新規作成 (OS内のソフト用 / OS開発用)、開く、保存 (`.gps1`)
@@ -62,6 +62,16 @@
     (ld は使いません)。実行すると Linux の動的リンカがライブラリを読み込みます
   - 「始まり」のルーチンに戻り値があると、それが終了コードになります
 
+- **OS開発用モード・ブートセクタ** (段階 6)
+  - ルーチンのパネルの「コードの大きさ」で 16 / 32 / 64 ビットを選べます
+    (OS開発用の新しいルーチンは 16 ビット)。ブートセクタは 16 ビットで書きます
+  - 16 / 32 ビットでは `ax` `eax` などを使います (`rax` や `r8` などはありません)。
+    メモリ同士の計算などはできないので、いったんレジスタに入れてください (⚠ で教えてくれます)
+  - 16 ビットで「間接読み込み・書き込み」に使えるレジスタは `bx` `si` `di` `bp` です
+  - 何も選んでいないときのパネル (プロジェクトの設定) の「ブートセクタにする」に
+    チェックを入れると、出力を 512 バイトにして最後に `55 AA` を付けます (510 バイトを超えるとエラー)
+  - サンプル `samples/boot.gps1` は、電源を入れると画面に文字を出すブートセクタです
+
 構造体の編集画面はまだありません (サンプルの構造体を表示できます)。
 
 ### コード生成で知っておくこと
@@ -71,7 +81,7 @@
 - 配列・構造体のデータはそのままでは使えません。「アドレス」命令で場所をレジスタに入れ、
   「間接読み込み」「間接書き込み」で 1 つずつ読み書きします
 - OS開発用の .bin は ORG の番地から、命令・定数・データ・初期値なしのデータ (0 で埋めたもの) の順に並びます。
-  今は 64 ビットの命令だけを作ります (16 ビットのブートセクタ用の命令は段階 6 で加えます)
+  ルーチンごとに 16 / 32 / 64 ビットの命令を作ります。16 / 32 ビットのコードでは作業用レジスタを使いません
 - 間接書き込みに数値をそのまま書くと 8 バイト (qword) 書き込みます。
   1 バイトだけ書くときは `al` などの小さいレジスタを使ってください
 - プログラムは「始まり」のルーチンが終わると、終了コード 0 (戻り値があればその値) で終わります。
@@ -180,6 +190,23 @@ make run        # ソフトを起動
 
 「階乗」ルーチン (引数 n、戻り値 答え、再帰) を 1〜10 で呼び、`printf` で `10! = 3628800` などと出します。
 
+### ブートセクタを QEMU で動かす
+
+QEMU (PC のエミュレータ) を 1 回だけ入れます:
+
+```
+sudo apt install qemu-system-x86
+```
+
+作って動かします:
+
+```
+./build/gps1-build samples/boot.gps1
+qemu-system-i386 -drive format=raw,file=samples/out/boot.bin
+```
+
+QEMU のウィンドウに `Hello from the boot sector!` と出れば成功です (閉じるときはウィンドウの × で)。
+
 ### うまくいかないとき
 
 - `GTK 4 が見つかりません` と出る → 「2. ビルドに使う道具を入れる」をもう一度。
@@ -230,7 +257,7 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
 - Runs on Linux (on Windows, use WSL2)
 - MIT License
 
-## What works now (stages 1 to 5)
+## What works now (stages 1 to 6)
 
 - Soft green window, Japanese / English switch (top right)
 - New project (applications on an OS / OS development), open, save (`.gps1`)
@@ -271,6 +298,18 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
   - The executable then gets dynamic link information written by this program itself (no ld)
   - If the start routine has a return value, it becomes the exit code
   - Try `./build/gps1-build --run samples/libc.gps1`
+
+- **OS development mode and boot sectors** (stage 6)
+  - Each routine has a "code size" of 16, 32 or 64 bits (new routines in OS mode are 16-bit)
+  - 16/32-bit code uses `ax`, `eax` and so on (no `rax`, `r8`, ...). It has no scratch registers,
+    so memory-to-memory operations need a register (a ⚠ diagnostic tells you)
+  - In 16-bit code, pointers for indirect load/store must be `bx`, `si`, `di` or `bp`
+  - "Make a boot sector" in the project settings (shown when nothing is selected) pads the output
+    to 512 bytes ending with `55 AA` (an error if the code is over 510 bytes)
+  - `samples/boot.gps1` prints text from a boot sector. Run it with
+    `sudo apt install qemu-system-x86`, then
+    `./build/gps1-build samples/boot.gps1` and
+    `qemu-system-i386 -drive format=raw,file=samples/out/boot.bin`
 
 There is no struct editor yet.
 

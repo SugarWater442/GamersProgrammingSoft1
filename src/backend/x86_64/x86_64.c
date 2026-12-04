@@ -205,8 +205,8 @@ static XOp xmem_sym(const char *sym, const char *name, int size)
     return o;
 }
 
-/* [レジスタ] */
-static XOp xmem_base(int base, int size)
+/* [レジスタ] (asize = アドレスのレジスタの大きさ。64 ビットのコードでは 8) */
+static XOp xmem_base_a(int base, int size, int asize)
 {
     XOp o;
 
@@ -214,8 +214,14 @@ static XOp xmem_base(int base, int size)
     o.kind = XK_MEM;
     o.reg = base;
     o.size = size;
-    snprintf(o.text, sizeof(o.text), "%s [%s]", size_word(size), gpr_name(base, 8));
+    if (size) snprintf(o.text, sizeof(o.text), "%s [%s]", size_word(size), gpr_name(base, asize));
+    else snprintf(o.text, sizeof(o.text), "[%s]", gpr_name(base, asize));
     return o;
+}
+
+static XOp xmem_base(int base, int size)
+{
+    return xmem_base_a(base, size, 8);
 }
 
 /* [rbp + disp] (スタックフレームの中のデータ) */
@@ -252,6 +258,7 @@ typedef struct Fix {
     long  at;
     long  next;
     char *sym;
+    int   kind;        /* MR_* */
     int   line;        /* 診断用 */
     const char *routine_id;
 } Fix;
@@ -262,6 +269,7 @@ typedef struct Ctx {
     DiagList        *dl;
     const IrFunc    *func;
     const IrInsn    *in;
+    int              bits;      /* 今のコードの大きさ (16 / 32 / 64) */
     int              errors;
     Sym             *syms;
     int              nsyms;
@@ -314,8 +322,9 @@ static void note(Ctx *c, const char *fmt, const char *a, const char *b)
 typedef struct Enc {
     unsigned char b[24];
     int           n;
-    int           fix;       /* 相対アドレスを書く位置 (-1 = なし) */
+    int           fix;       /* 番地を書く位置 (-1 = なし) */
     const char   *fix_sym;
+    int           fix_kind;  /* MR_* */
 } Enc;
 
 static void enc_init(Enc *e)
@@ -323,6 +332,7 @@ static void enc_init(Enc *e)
     e->n = 0;
     e->fix = -1;
     e->fix_sym = NULL;
+    e->fix_kind = MR_REL32;
 }
 
 static void enc_byte(Enc *e, int v)
@@ -355,6 +365,7 @@ static void commit(Ctx *c, const Enc *e, const char *text)
         f->at = start + e->fix;
         f->next = start + e->n;
         f->sym = xstrdup(e->fix_sym);
+        f->kind = e->fix_kind;
         f->line = c->in ? c->in->line : -1;
         f->routine_id = c->func ? c->func->routine_id : NULL;
     }
@@ -384,7 +395,25 @@ static void raw(Ctx *c, const char *text, int n, ...)
  *   immsize … 後ろに付ける即値のバイト数 (0 = なし)
  * 成功 0。REX と ah などが一緒に使えないときは -1。
  */
-static int enc_rm(Enc *e, int size, const unsigned char *opc, int nopc,
+/* オペランドの大きさを切り替える 66 が要るか (16 ビットのコードでは 32 ビットが切り替え側) */
+static int need66(int size, int bits)
+{
+    return (size == 2 && bits != 16) || (size == 4 && bits == 16);
+}
+
+/* 16 ビットのアドレスで使えるレジスタの rm 欄 (bx=7 si=4 di=5 bp=6、それ以外 -1) */
+static int rm16(int reg)
+{
+    switch (reg) {
+    case 3: return 7;
+    case 6: return 4;
+    case 7: return 5;
+    case 5: return 6;
+    }
+    return -1;
+}
+
+static int enc_rm(Enc *e, int bits, int size, const unsigned char *opc, int nopc,
                   int regf, const XOp *regop, const XOp *rm,
                   int immsize, long long imm)
 {
@@ -412,20 +441,45 @@ static int enc_rm(Enc *e, int size, const unsigned char *opc, int nopc,
         if (rm->high8) has_high8 = 1;
     }
     if (rex) need_rex = 1;
+    if (need_rex && bits != 64) return -2;
     if (need_rex && has_high8) return -1;
 
-    if (size == 2) enc_byte(e, 0x66);
+    if (need66(size, bits)) enc_byte(e, 0x66);
     if (need_rex) enc_byte(e, 0x40 | rex);
     for (i = 0; i < nopc; i++) enc_byte(e, opc[i]);
 
     if (rm->kind == XK_REG) {
         enc_byte(e, 0xC0 | ((regf & 7) << 3) | (rm->reg & 7));
+    } else if (rm->reg == NO_BASE && bits == 16) {
+        /* 16 ビット: mod=00 rm=110 + 番地 16 ビット (あとで書く) */
+        enc_byte(e, 0x06 | ((regf & 7) << 3));
+        e->fix = e->n;
+        e->fix_sym = rm->sym;
+        e->fix_kind = MR_ABS16;
+        enc_le(e, 0, 2);
+    } else if (rm->reg == NO_BASE && bits == 32) {
+        /* 32 ビット: mod=00 rm=101 + 番地 32 ビット */
+        enc_byte(e, 0x05 | ((regf & 7) << 3));
+        e->fix = e->n;
+        e->fix_sym = rm->sym;
+        e->fix_kind = MR_ABS32;
+        enc_le(e, 0, 4);
     } else if (rm->reg == NO_BASE) {
         /* RIP 相対: mod=00 rm=101 + disp32 (あとで書く) */
         enc_byte(e, 0x05 | ((regf & 7) << 3));
         e->fix = e->n;
         e->fix_sym = rm->sym;
         enc_le(e, 0, 4);
+    } else if (bits == 16) {
+        /* 16 ビット: [bx] [si] [di] [bp+変位] */
+        rmbits = rm16(rm->reg);
+        if (rmbits < 0) return -3;
+        if (rm->disp == 0 && rmbits != 6) mod = 0;
+        else if (rm->disp >= -128 && rm->disp <= 127) mod = 1;
+        else mod = 2;
+        enc_byte(e, (mod << 6) | ((regf & 7) << 3) | rmbits);
+        if (mod == 1) enc_le(e, rm->disp, 1);
+        if (mod == 2) enc_le(e, rm->disp, 2);
     } else {
         rmbits = rm->reg & 7;
         if (rm->disp == 0 && rmbits != 5) mod = 0;   /* rbp / r13 は変位 0 を付ける */
@@ -445,8 +499,20 @@ static void op_rm(Ctx *c, const char *text, int size, const unsigned char *opc, 
                   int regf, const XOp *regop, const XOp *rm, int immsize, long long imm)
 {
     Enc e;
+    int rc;
 
-    if (enc_rm(&e, size, opc, nopc, regf, regop, rm, immsize, imm) != 0) {
+    rc = enc_rm(&e, c->bits, size, opc, nopc, regf, regop, rm, immsize, imm);
+    if (rc == -3) {
+        err(c, DG_BAD_POINTER, gpr_name(rm->reg, 2));
+        return;
+    }
+    if (rc == -2) {
+        const XOp *h = (rm->kind == XK_REG) ? rm : regop;
+        if (rm->kind == XK_MEM && rm->reg != NO_BASE) err(c, DG_REG_64ONLY, gpr_name(rm->reg, 8));
+        else err(c, DG_REG_64ONLY, h ? h->text : "?");
+        return;
+    }
+    if (rc != 0) {
         const XOp *h = (rm->kind == XK_REG && rm->high8) ? rm : regop;
         err(c, DG_BAD_REG_USE, h ? h->text : "?");
         return;
@@ -542,8 +608,9 @@ static void x_mov(Ctx *c, const XOp *a, const XOp *b)
         if (a->kind == XK_REG && size != 8) {
             /* mov r, imm (B0+r / B8+r) */
             int need_rex = a->reg >= 8 || a->rex8;
+            if (need_rex && c->bits != 64) { err(c, DG_REG_64ONLY, a->text); return; }
             enc_init(&e);
-            if (size == 2) enc_byte(&e, 0x66);
+            if (need66(size, c->bits)) enc_byte(&e, 0x66);
             if (need_rex) enc_byte(&e, 0x40 | (a->reg >= 8 ? 1 : 0));
             enc_byte(&e, (size == 1 ? 0xB0 : 0xB8) + (a->reg & 7));
             enc_le(&e, b->imm, size);
@@ -754,7 +821,12 @@ static void x_rel(Ctx *c, const char *mn, const unsigned char *opc, int nopc,
     for (i = 0; i < nopc; i++) enc_byte(&e, opc[i]);
     e.fix = e.n;
     e.fix_sym = sym;
-    enc_le(&e, 0, 4);
+    if (c->bits == 16) {
+        e.fix_kind = MR_REL16;
+        enc_le(&e, 0, 2);
+    } else {
+        enc_le(&e, 0, 4);
+    }
     snprintf(t, sizeof(t), "%s %s", mn, name ? name : sym);
     commit(c, &e, t);
 }
@@ -785,7 +857,13 @@ static int to_x(Ctx *c, const IrOperand *o, XOp *x)
             err(c, DG_BAD_REG_USE, o->text ? o->text : "?");
             return -1;
         }
+        if (c->bits != 64 && r->kind == RK_GPR && (r->num >= 8 || r->size == 8 || r->rex8)) {
+            err(c, DG_REG_64ONLY, r->name);
+            return -1;
+        }
         *x = xreg_info(r);
+        /* 16/32 ビットのコードではコントロールレジスタは 32 ビットの汎用レジスタと組む */
+        if (c->bits != 64 && r->kind == RK_CR) x->size = 4;
         return 0;
     case IRO_MEM:
         if (o->frame) *x = xmem_frame(o->frame_off, o->aggregate ? 0 : o->bits / 8, o->name);
@@ -830,14 +908,38 @@ static void store(Ctx *c, const XOp *a, int num)
     x_mov(c, a, &r);
 }
 
+/* アドレスの大きさ (64 ビットのコードなら 64 ビット、16 なら 16 ビット) か */
 static int need64(Ctx *c, const XOp *x, const IrOperand *o)
 {
+    char tmp[32];
+
     if (x->kind == XK_IMM) return 1;
-    if (x->size != 8) {
-        err(c, DG_NEED_64BIT, o->kind == IRO_REG ? o->text : o->name);
+    if (x->size != c->bits / 8) {
+        if (c->bits == 64) {
+            err(c, DG_NEED_64BIT, o->kind == IRO_REG ? o->text : o->name);
+        } else {
+            snprintf(tmp, sizeof(tmp), "%d/%d", x->size * 8, c->bits);
+            err(c, DG_SIZE_MISMATCH, tmp);
+        }
         return 0;
     }
     return 1;
+}
+
+/* 作業用レジスタ (r10 / r11) が要る形。16/32 ビットのコードでは使えないので診断 */
+static int scratch_ok(Ctx *c)
+{
+    if (c->bits == 64) return 1;
+    err(c, DG_NEED_REG, c->in ? op_info((OpCode)c->in->op)->keyword : "?");
+    return 0;
+}
+
+/* 16/32 ビットのコードでは使えない命令 */
+static int only64(Ctx *c)
+{
+    if (c->bits == 64) return 1;
+    err(c, DG_NOT_IN_BITS, c->in ? op_info((OpCode)c->in->op)->keyword : "?");
+    return 0;
 }
 
 static int size_mismatch(Ctx *c, int za, int zb)
@@ -863,6 +965,7 @@ static void binary(Ctx *c, int which, XOp *a, XOp *b)
 
     /* 比較で 1 つ目が数値のとき: いったん r11 に入れる */
     if (a->kind == XK_IMM) {
+        if (!scratch_ok(c)) return;
         size = b->kind == XK_IMM ? 8 : b->size;
         if (!imm_fits(a->imm, size)) { imm_too_big(c, a->imm); return; }
         r11 = xreg(REG_R11, 8);
@@ -885,6 +988,11 @@ static void binary(Ctx *c, int which, XOp *a, XOp *b)
     if (size_mismatch(c, a->size, b->size)) return;
     size = a->size;
 
+    /* セグメント・コントロールレジスタに数値は直接入れられない */
+    if (b->kind == XK_IMM && a->kind == XK_REG && a->rkind != RK_GPR) {
+        err(c, DG_BAD_REG_USE, a->text);
+        return;
+    }
     if (b->kind == XK_IMM) {
         if (!imm_fits(b->imm, size)) { imm_too_big(c, b->imm); return; }
         if (size == 8 && !fits_s32(b->imm)) {
@@ -917,6 +1025,7 @@ static void binary(Ctx *c, int which, XOp *a, XOp *b)
         return;
     }
     if (a->kind == XK_MEM && b->kind == XK_MEM) {
+        if (!scratch_ok(c)) return;
         r11 = xreg(REG_R11, size);
         x_mov(c, &r11, b);
         if (which < 0) x_mov(c, a, &r11);
@@ -944,8 +1053,10 @@ static void shift(Ctx *c, const char *mn, int digit, XOp *a, XOp *b)
         err(c, DG_BAD_REG_USE, a->text);
         return;
     }
-    if (!(b->kind == XK_REG && b->reg == REG_RCX && b->size == 1 && !b->high8))
+    if (!(b->kind == XK_REG && b->reg == REG_RCX && b->size == 1 && !b->high8)) {
+        if (!scratch_ok(c)) return;
         load_ext(c, REG_RCX, b, 0);
+    }
     x_shift(c, mn, digit, a, NULL);
 }
 
@@ -960,6 +1071,7 @@ static void muldiv(Ctx *c, int op, XOp *a, XOp *b)
 
     if (!need_gpr(c, a) || !need_gpr(c, b)) return;
     if (a->kind == XK_IMM) { err(c, DG_WRITE_IMM, NULL); return; }
+    if (!only64(c)) return;
     is_signed = (op == OP_MUL_S || op == OP_DIV_S || op == OP_MOD_S);
     load_ext(c, REG_R11, a, is_signed);
     load_ext(c, REG_R10, b, is_signed);
@@ -986,6 +1098,14 @@ static void bitop(Ctx *c, const char *mn, int digit, int writeback, XOp *a, XOp 
     XOp r10 = xreg(REG_R10, 8);
 
     if (!need_gpr(c, a) || !need_gpr(c, b)) return;
+    if (c->bits != 64) {
+        /* 16/32 ビット: そのまま bt a, b (a はレジスタかデータ、b は数値か同じ大きさのレジスタ) */
+        if (a->kind == XK_IMM || b->kind == XK_MEM) { scratch_ok(c); return; }
+        if (b->kind == XK_IMM && (b->imm < 0 || b->imm >= a->size * 8)) { imm_too_big(c, b->imm); return; }
+        if (b->kind == XK_REG && size_mismatch(c, a->size, b->size)) return;
+        x_bt(c, mn, digit, a, b);
+        return;
+    }
     load_ext(c, REG_R11, a, 0);
     if (b->kind == XK_IMM) {
         if (b->imm < 0 || b->imm > 63) { imm_too_big(c, b->imm); return; }
@@ -1005,6 +1125,7 @@ static void xchg(Ctx *c, XOp *a, XOp *b)
     if (size_mismatch(c, a->size, b->size)) return;
     if (b->kind == XK_REG) { x_xchg(c, a, b); return; }
     if (a->kind == XK_REG) { x_xchg(c, b, a); return; }
+    if (!scratch_ok(c)) return;
     r11 = xreg(REG_R11, a->size);
     x_mov(c, &r11, a);
     x_xchg(c, b, &r11);
@@ -1042,8 +1163,9 @@ static void jump(Ctx *c, int is_call, const IrOperand *o)
     if (to_x(c, o, &x) != 0) return;
     if (!need_gpr(c, &x) || !need64(c, &x, o)) return;
     if (x.kind == XK_IMM) { err(c, DG_BAD_REG_USE, x.text); return; }
-    x.size = 8;
-    if (x.kind == XK_MEM) snprintf(x.text, sizeof(x.text), "qword [%s]", o->name ? o->name : o->sym);
+    x.size = c->bits / 8;
+    if (x.kind == XK_MEM)
+        snprintf(x.text, sizeof(x.text), "%s [%s]", size_word(x.size), o->name ? o->name : o->sym);
     x_indirect(c, is_call ? "call" : "jmp", is_call ? 2 : 4, &x);
 }
 
@@ -1057,12 +1179,20 @@ static void push_pop(Ctx *c, int is_push, const IrOperand *o)
     if (to_x(c, o, &x) != 0) return;
     if (x.kind == XK_IMM) {
         if (!is_push) { err(c, DG_WRITE_IMM, NULL); return; }
-        if (!fits_s32(x.imm)) { imm_too_big(c, x.imm); return; }
+        if (c->bits == 16 ? !imm_fits(x.imm, 2) : !fits_s32(x.imm)) { imm_too_big(c, x.imm); return; }
         enc_init(&e);
         if (fits_s8(x.imm)) { enc_byte(&e, 0x6A); enc_le(&e, x.imm, 1); }
-        else { enc_byte(&e, 0x68); enc_le(&e, x.imm, 4); }
-        snprintf(t, sizeof(t), "push qword %lld", x.imm);
+        else { enc_byte(&e, 0x68); enc_le(&e, x.imm, c->bits == 16 ? 2 : 4); }
+        snprintf(t, sizeof(t), "push %s %lld", size_word(c->bits / 8), x.imm);
         commit(c, &e, t);
+        return;
+    }
+    if (x.kind == XK_REG && x.rkind == RK_SEG && x.reg < 4 && c->bits != 64) {
+        /* push/pop es cs ss ds (16/32 ビットのコードだけ。pop cs は無い) */
+        static const int pushop[4] = { 0x06, 0x0E, 0x16, 0x1E };
+        if (!is_push && x.reg == 1) { err(c, DG_BAD_REG_USE, x.text); return; }
+        text2(t, sizeof(t), is_push ? "push" : "pop", &x, NULL);
+        raw(c, t, 1, pushop[x.reg] + (is_push ? 0 : 1));
         return;
     }
     if (x.kind == XK_REG && x.rkind == RK_SEG && (x.reg == 4 || x.reg == 5)) {
@@ -1104,7 +1234,7 @@ static void in_out(Ctx *c, int is_in, const IrOperand *oa, const IrOperand *ob)
     }
     size = acc->size;
     enc_init(&e);
-    if (size == 2) enc_byte(&e, 0x66);
+    if (need66(size, c->bits)) enc_byte(&e, 0x66);
     if (port->kind == XK_IMM) {
         if (port->imm < 0 || port->imm > 255) { imm_too_big(c, port->imm); return; }
         enc_byte(&e, (is_in ? 0xE4 : 0xE6) + (size == 1 ? 0 : 1));
@@ -1182,7 +1312,7 @@ static void push_reg(Ctx *c, int num)
     enc_init(&e);
     if (num >= 8) enc_byte(&e, 0x41);
     enc_byte(&e, 0x50 + (num & 7));
-    snprintf(t, sizeof(t), "push %s", gpr_name(num, 8));
+    snprintf(t, sizeof(t), "push %s", gpr_name(num, c->bits / 8));
     commit(c, &e, t);
 }
 
@@ -1194,7 +1324,7 @@ static void pop_reg(Ctx *c, int num)
     enc_init(&e);
     if (num >= 8) enc_byte(&e, 0x41);
     enc_byte(&e, 0x58 + (num & 7));
-    snprintf(t, sizeof(t), "pop %s", gpr_name(num, 8));
+    snprintf(t, sizeof(t), "pop %s", gpr_name(num, c->bits / 8));
     commit(c, &e, t);
 }
 
@@ -1212,8 +1342,8 @@ static int uses_reg(Ctx *c, const char *name)
 {
     const RegInfo *r = reg_find(name);
 
-    if (r == NULL || r->kind != RK_GPR || r->size != 8
-        || r->num == REG_RSP || r->num == REG_RBP) {
+    if (r == NULL || r->kind != RK_GPR || r->size != c->bits / 8 || r->high8
+        || r->num == REG_RSP || r->num == REG_RBP || (c->bits != 64 && r->num >= 8)) {
         err(c, DG_BAD_USES, name);
         return -1;
     }
@@ -1315,8 +1445,9 @@ static void epilogue(Ctx *c, const IrFunc *f, const char *why)
     }
     for (i = f->nuses - 1; i >= 0; i--) {
         const RegInfo *r = reg_find(f->uses[i]);
-        if (r != NULL && r->kind == RK_GPR && r->size == 8
-            && r->num != REG_RSP && r->num != REG_RBP) pop_reg(c, r->num);
+        if (r != NULL && r->kind == RK_GPR && r->size == c->bits / 8 && !r->high8
+            && r->num != REG_RSP && r->num != REG_RBP && (c->bits == 64 || r->num < 8))
+            pop_reg(c, r->num);
     }
     if (f->has_frame) raw(c, "leave", 1, 0xC9);
     snprintf(t, sizeof(t), "ret%s%s", why ? "    ; " : "", why ? why : "");
@@ -1381,6 +1512,10 @@ static void call_with_args(Ctx *c, const IrInsn *in)
     int i;
     XOp x;
 
+    if (c->bits != 64 && (is_ext || k->nargs > 0 || in->opr[1].kind != IRO_NONE)) {
+        only64(c);
+        return;
+    }
     nreg = k->nargs < IR_REG_PARAMS ? k->nargs : IR_REG_PARAMS;
     nstack = k->nargs - nreg;
     pad = (nstack % 2) ? 8 : 0;
@@ -1516,6 +1651,21 @@ static void insn(Ctx *c, const IrInsn *in)
     case OP_SEXT:
     case OP_ZEXT:
         if (!need_gpr(c, &a) || !need_gpr(c, &b)) break;
+        if (c->bits != 64) {
+            /* 16/32 ビット: 書き込み先はレジスタ。movzx / movsx a, b */
+            if (a.kind != XK_REG || b.kind == XK_IMM) { scratch_ok(c); break; }
+            if (b.size == a.size) { x_mov(c, &a, &b); break; }
+            if (b.size > a.size || b.size == 4) { size_mismatch(c, a.size, b.size); break; }
+            {
+                unsigned char o2[2];
+                char t2[300];
+                text2(t2, sizeof(t2), in->op == OP_SEXT ? "movsx" : "movzx", &a, &b);
+                o2[0] = 0x0F;
+                o2[1] = (unsigned char)((in->op == OP_SEXT ? 0xBE : 0xB6) + (b.size == 2 ? 1 : 0));
+                op_rm(c, t2, a.size, o2, 2, a.reg, &a, &b, 0, 0);
+            }
+            break;
+        }
         load_ext(c, REG_R11, &b, in->op == OP_SEXT);
         store(c, &a, REG_R11);
         break;
@@ -1525,6 +1675,20 @@ static void insn(Ctx *c, const IrInsn *in)
         if (!need_gpr(c, &a) || !need64(c, &a, oa)) break;
         if (ob->frame) b = xmem_frame(ob->frame_off, 0, ob->name);
         else b = xmem_sym(ob->sym, ob->name, 0);
+        if (c->bits != 64) {
+            /* 16/32 ビット: mov レジスタ, 番地 (番地は置き場所が決まってから書く) */
+            Enc e;
+            if (a.kind != XK_REG) { scratch_ok(c); break; }
+            enc_init(&e);
+            enc_byte(&e, 0xB8 + (a.reg & 7));
+            e.fix = e.n;
+            e.fix_sym = ob->sym;
+            e.fix_kind = c->bits == 16 ? MR_ABS16 : MR_ABS32;
+            enc_le(&e, 0, c->bits / 8);
+            snprintf(t, sizeof(t), "mov %s, %s    ; address", a.text, ob->name ? ob->name : ob->sym);
+            commit(c, &e, t);
+            break;
+        }
         if (a.kind == XK_REG) {
             x_lea(c, &a, &b);
         } else {
@@ -1538,6 +1702,13 @@ static void insn(Ctx *c, const IrInsn *in)
         if (to_x(c, oa, &a) != 0 || to_x(c, ob, &b) != 0) break;
         if (!need_gpr(c, &a) || !need_gpr(c, &b) || !need64(c, &b, ob)) break;
         if (a.kind == XK_IMM) { err(c, DG_WRITE_IMM, NULL); break; }
+        if (c->bits != 64) {
+            /* 16/32 ビット: 読み込み先・アドレスともレジスタ */
+            if (a.kind != XK_REG || b.kind != XK_REG) { scratch_ok(c); break; }
+            m = xmem_base_a(b.reg, a.size, b.size);
+            x_mov(c, &a, &m);
+            break;
+        }
         load_ext(c, REG_R11, &b, 0);
         m = xmem_base(REG_R11, a.size);
         if (a.kind == XK_REG) {
@@ -1553,6 +1724,14 @@ static void insn(Ctx *c, const IrInsn *in)
         XOp m;
         if (to_x(c, oa, &a) != 0 || to_x(c, ob, &b) != 0) break;
         if (!need_gpr(c, &a) || !need_gpr(c, &b) || !need64(c, &a, oa)) break;
+        if (c->bits != 64) {
+            /* 16/32 ビット: アドレスはレジスタ、書く値は数値 (アドレスと同じ大きさ) かレジスタ */
+            if (a.kind != XK_REG || b.kind == XK_MEM) { scratch_ok(c); break; }
+            m = xmem_base_a(a.reg, b.kind == XK_IMM ? a.size : b.size, a.size);
+            if (b.kind == XK_IMM && !imm_fits(b.imm, m.size)) { imm_too_big(c, b.imm); break; }
+            x_mov(c, &m, &b);
+            break;
+        }
         load_ext(c, REG_R11, &a, 0);
         if (b.kind == XK_IMM) {
             m = xmem_base(REG_R11, 8);
@@ -1592,6 +1771,7 @@ static void insn(Ctx *c, const IrInsn *in)
         call_with_args(c, in);
         break;
     case OP_SYSCALL:
+        if (!only64(c)) break;
         if (oa->kind == IRO_IMM) {
             XOp eax = xreg(REG_RAX, 4);
             if (oa->imm < 0 || oa->imm > 0xFFFFFFFFLL) { imm_too_big(c, oa->imm); break; }
@@ -1722,6 +1902,8 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
     c.prog = prog;
     c.mc = mc;
     c.dl = dl;
+    c.bits = 64;
+    mc->boot = prog->boot;
     is_bin = (prog->mode == MODE_OS);
 
     /* データの場所を先に決める */
@@ -1777,8 +1959,12 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
         }
         c.func = f;
         c.in = NULL;
+        c.bits = f->bits;
         note(&c, "", NULL, NULL);
-        snprintf(t, sizeof(t), "; ---- routine: %s (%s) ----", f->name, f->routine_id);
+        if (f->bits != 64)
+            snprintf(t, sizeof(t), "; ---- routine: %s (%s), %d-bit code ----", f->name, f->routine_id, f->bits);
+        else
+            snprintf(t, sizeof(t), "; ---- routine: %s (%s) ----", f->name, f->routine_id);
         mcode_line(mc, SEC_TEXT, mc->sec[SEC_TEXT].size, 0, t);
         sym_define(&c, f->sym, SEC_TEXT, mc->sec[SEC_TEXT].size);
         note(&c, "%s:", f->name, NULL);
@@ -1799,7 +1985,7 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
             c.errors++;
             continue;
         }
-        mcode_reloc(mc, c.fixes[i].at, c.fixes[i].next, s->sec, s->off);
+        mcode_reloc(mc, c.fixes[i].at, c.fixes[i].next, s->sec, s->off, c.fixes[i].kind);
     }
 
     for (i = 0; i < c.nsyms; i++) free(c.syms[i].name);

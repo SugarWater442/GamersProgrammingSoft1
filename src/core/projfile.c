@@ -93,6 +93,7 @@ void project_write(const Project *p, StrBuf *out)
     kv_bare(out, "target", target_keyword(p->target));
     kv_bare(out, "next_id", p->next_id);
     if (p->entry_id != NULL) kv_bare(out, "entry", p->entry_id);
+    if (p->boot) kv_bare(out, "boot", "1");
     sb_putc(out, '\n');
 
     for (i = 0; i < p->nmodules; i++) {
@@ -149,6 +150,11 @@ void project_write(const Project *p, StrBuf *out)
         kv_bare(out, "scope", scope_keyword(r->scope));
         kv_bare(out, "conv", conv_keyword(r->conv));
         if (r->uses != NULL && r->uses[0] != '\0') kv_str(out, "uses", r->uses);
+        if (r->bits != 64) {
+            char bb[8];
+            snprintf(bb, sizeof(bb), "%d", r->bits);
+            kv_bare(out, "bits", bb);
+        }
         sb_putc(out, '\n');
         for (j = 0; j < r->nchips; j++) {
             const Chip *c = &r->chips[j];
@@ -579,6 +585,8 @@ static int handle_record(Loader *ld, const Record *rec)
         str_replace(&p->next_id, v);
         v = rec_get(rec, "entry");
         if (v != NULL && ident_is_valid(v)) str_replace(&p->entry_id, v);
+        v = rec_get(rec, "boot");
+        p->boot = (v != NULL && strcmp(v, "1") == 0);
         return 0;
     }
     if (strcmp(kw, "module") == 0) {
@@ -651,6 +659,15 @@ static int handle_record(Loader *ld, const Record *rec)
         r->scope = scope;
         r->conv = conv;
         r->uses = xstrdup_or_null(rec_get(rec, "uses"));
+        {
+            const char *bv = rec_get(rec, "bits");
+            r->bits = 64;
+            if (bv != NULL) {
+                if (strcmp(bv, "16") == 0) r->bits = 16;
+                else if (strcmp(bv, "32") == 0) r->bits = 32;
+                else if (strcmp(bv, "64") != 0) return fail(ld, "bad bits", bv);
+            }
+        }
         array_reserve((void **)&p->routines, &p->cap_routines, p->nroutines + 1,
                       sizeof(Routine *));
         p->routines[p->nroutines++] = r;

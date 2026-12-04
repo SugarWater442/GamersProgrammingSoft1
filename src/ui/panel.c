@@ -899,6 +899,7 @@ static void build_range(MainWin *w)
 #define F_INIT      9
 #define F_CONV      10
 #define F_USES      11
+#define F_BITS      12
 
 /* 「プログラムの始まり」のチェック */
 static void on_entry_toggled(GtkCheckButton *cb, gpointer data)
@@ -1059,6 +1060,9 @@ static void apply_item_index(MainWin *w, int field, int index)
         break;
     case F_CONV:
         if (r != NULL) r->conv = index;
+        break;
+    case F_BITS:
+        if (r != NULL && index >= 0 && index < 3) r->bits = index == 0 ? 16 : index == 1 ? 32 : 64;
         break;
     default:
         break;
@@ -1260,6 +1264,15 @@ static void build_routine_form(MainWin *w, Routine *r)
     convs[CC_SYSCALL] = tr("conv.syscall");
     convs[CC_ORIGINAL] = tr("conv.original");
     grid_row(grid, &row, tr("props.conv"), make_drop(w, convs, CC__COUNT, r->conv, F_CONV, apply_item_index));
+    if (p->mode == MODE_OS) {
+        const char *bits[3];
+        bits[0] = tr("bits.16");
+        bits[1] = tr("bits.32");
+        bits[2] = tr("bits.64");
+        grid_row(grid, &row, tr("props.bits"),
+                 make_drop(w, bits, 3, r->bits == 16 ? 0 : r->bits == 32 ? 1 : 2,
+                           F_BITS, apply_item_index));
+    }
     {
         GtkWidget *e = make_entry(w, r->uses, F_USES, apply_item_text);
         g_object_set(e, "placeholder-text", tr("panel.uses_hint"), NULL);
@@ -1584,6 +1597,60 @@ static void build_extern_view(MainWin *w, ExtRoutine *e)
  * 入口
  * ================================================================ */
 
+/* ================================================================
+ * プロジェクトの設定 (何も選んでいないとき)
+ * ================================================================ */
+
+static void apply_project_text(MainWin *w, int field, const char *text)
+{
+    (void)field;
+    if (text == NULL || text[0] == '\0') { mw_refresh(w, RF_PANEL); return; }
+    if (w->project->name != NULL && strcmp(w->project->name, text) == 0) return;
+    mw_begin_change(w);
+    str_replace(&w->project->name, text);
+    w->project->dirty = 1;
+    mw_refresh(w, RF_TITLE | RF_PANEL);
+}
+
+static void on_boot_toggled(GtkCheckButton *cb, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    int on;
+
+    if (w->refreshing) return;
+    on = gtk_check_button_get_active(cb) ? 1 : 0;
+    if (on == w->project->boot) return;
+    mw_begin_change(w);
+    w->project->boot = on;
+    w->project->dirty = 1;
+    mw_refresh(w, RF_TITLE | RF_PANEL);
+}
+
+static void build_project_form(MainWin *w)
+{
+    Project *p = w->project;
+    GtkWidget *grid;
+    int row = 0;
+
+    set_title(w, tr("panel.project_title"));
+    grid = new_grid();
+    grid_row(grid, &row, tr("props.name"), make_entry(w, p->name, 0, apply_project_text));
+    grid_row(grid, &row, tr("status.mode"),
+             value_label(p->mode == MODE_OS ? tr("mode.os") : tr("mode.app")));
+    if (p->mode == MODE_OS) {
+        GtkWidget *cb = gtk_check_button_new_with_label(tr("props.boot_hint"));
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(cb), p->boot);
+        g_signal_connect(cb, "toggled", G_CALLBACK(on_boot_toggled), w);
+        grid_row(grid, &row, tr("props.boot"), cb);
+    }
+    gtk_box_append(GTK_BOX(w->panel_box), grid);
+    gtk_box_append(GTK_BOX(w->panel_box),
+                   hint_label(p->mode == MODE_OS ? tr("panel.project_hint_os")
+                                                 : tr("panel.project_hint_app")));
+    gtk_box_append(GTK_BOX(w->panel_box),
+                   ui_label(mw_routine(w) ? tr("panel.hint_editor") : tr("props.none"), "placeholder"));
+}
+
 void panel_rebuild(MainWin *w)
 {
     const char *id;
@@ -1617,9 +1684,6 @@ void panel_rebuild(MainWin *w)
     } else if (id != NULL && (e = project_find_extern(w->project, id)) != NULL) {
         build_extern_view(w, e);
     } else {
-        set_title(w, tr("props.title"));
-        gtk_box_append(GTK_BOX(w->panel_box),
-                       ui_label(mw_routine(w) ? tr("panel.hint_editor")
-                                              : tr("props.none"), "placeholder"));
+        build_project_form(w);
     }
 }

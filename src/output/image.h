@@ -28,5 +28,7 @@
  */
 int image_elf64(MCode *mc, long long base[SEC__COUNT], StrBuf *file);
 int image_flat(MCode *mc, long long base[SEC__COUNT], StrBuf *file);
+/* image_flat で置き場所を決めたあとの、.bin の中身の大きさ (ブートセクタの印は含まない) */
+long long image_flat_size(const MCode *mc, const long long base[SEC__COUNT]);
 
 #endif

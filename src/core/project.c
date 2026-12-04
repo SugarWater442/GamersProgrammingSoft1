@@ -263,6 +263,7 @@ Routine *project_add_routine(Project *p, const char *name,
     r->module_id = xstrdup(module_id);
     r->scope = scope;
     r->conv = conv;
+    r->bits = 64;
     ptr_push((void ***)&p->routines, &p->nroutines, &p->cap_routines, r);
     return r;
 }

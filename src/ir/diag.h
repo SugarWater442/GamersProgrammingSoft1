@@ -35,7 +35,14 @@
 #define DG_EXTERN_CONV      21  /* 外部ルーチンの呼び出し規約が System V でない (arg = 名前) */
 #define DG_BAD_USES         22  /* Uses に書けないレジスタ (arg = レジスタ名) */
 #define DG_NO_SYMBOL        23  /* 外部ルーチンのシンボル名・ライブラリ名が空 (arg = 名前) */
-#define DG__COUNT           24
+#define DG_NOT_IN_BITS      24  /* 16/32 ビットのコードでは使えない命令 (arg = 命令名) */
+#define DG_REG_64ONLY       25  /* 64 ビットのコードでしか使えないレジスタ (arg = レジスタ名) */
+#define DG_NEED_REG         26  /* 16/32 ビット: この組み合わせは書けない。レジスタを使う (arg = 命令名) */
+#define DG_BITS_IN_APP      27  /* OS内のソフト用なのに 64 ビットでないルーチン (arg = ルーチン名) */
+#define DG_BAD_POINTER      28  /* 16 ビット: アドレスに使えないレジスタ (arg = レジスタ名) */
+#define DG_FRAME_BITS       29  /* 16/32 ビットのルーチンでスタックフレームが要る (arg = ルーチン名) */
+#define DG_BOOT_TOO_BIG     30  /* ブートセクタに入りきらない (arg = バイト数) */
+#define DG__COUNT           31
 
 typedef struct Diag {
     int   code;        /* DG_* */
