@@ -1,0 +1,73 @@
+# 日本語の訳  (キー = 訳)
+# \n は改行になります。
+
+app.title = ゲーマー式普通のプログラミングソフト1号
+
+default.project = 新しいプロジェクト
+default.module = メイン
+
+sidebar.title = プロジェクト
+section.files = ファイル
+section.structs = 構造体
+section.data = データ
+section.routines = ルーチン
+section.externs = 外部ルーチン
+
+editor.title = ルーチン編集画面
+editor.placeholder = ここにルーチンの行 (プログラムチップ) が並びます。\n編集画面は次の段階で作ります。
+
+props.title = プロパティ
+props.none = 左の一覧から選んでください。
+props.kind = 種類
+props.name = 名前
+props.id = 識別ID
+props.scope = スコープ
+props.file = 所属ファイル
+props.routine = 所属ルーチン
+props.type = 型
+props.size = サイズ
+props.init = 初期値
+props.conv = 呼び出し規約
+props.uses = 保存するレジスタ
+props.lines = 行数
+props.contents = 中身の数
+props.symbol = シンボル名
+props.library = ライブラリ
+props.members = メンバ
+
+ent.file = ファイル
+ent.struct = 構造体
+ent.routine = ルーチン
+ent.extern = 外部ルーチン
+
+datakind.var = 変数
+datakind.const = 定数
+datakind.string = 文字列
+datakind.bytes = バイト列
+
+scope.global = グローバル
+scope.file = ファイル
+scope.routine = ルーチン内
+
+type.struct = 構造体
+type.signed = 符号あり
+type.unsigned = 符号なし
+unit.bytes = バイト
+
+conv.unknown = 不明・未定義
+conv.none = なし
+conv.sysv = LinuxAPI 用 (System V ABI)
+conv.syscall = LinuxAPI 用 (システムコール)
+conv.original = オリジナル
+
+status.mode = モード
+status.target = ターゲット
+status.project_file = プロジェクトファイル
+status.unsaved = (未保存)
+mode.app = OS内のソフト用
+mode.os = OS開発用
+target.x86_64 = Intel64 (x86-64)
+target.arm64 = ARM64
+
+error = エラー
+error.open = 開けませんでした

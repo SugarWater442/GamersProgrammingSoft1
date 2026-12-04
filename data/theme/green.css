@@ -1,0 +1,146 @@
+/*
+ * green.css -- やわらかい緑のテーマ
+ *
+ * 色・余白・角丸はこのファイルだけで調整できます。
+ * GTK 4 の CSS です (ウェブの CSS とは一部ちがいます)。
+ */
+
+/* ---- 色 ----
+ *  地の色        #f3f9f2
+ *  サイドバー    #e4f2e3
+ *  カード        #ffffff
+ *  ヘッダー      #cfe8cc
+ *  アクセント    #7cc47f
+ *  選択          #c4e6c3
+ *  文字          #2f4632
+ *  薄い文字      #6d8a70
+ */
+
+window.gps-window {
+    background-color: #f3f9f2;
+    color: #2f4632;
+}
+
+headerbar {
+    background: #cfe8cc;
+    color: #2f4632;
+    border-bottom: 1px solid #b6d9b3;
+    box-shadow: none;
+    min-height: 44px;
+}
+
+.app-title {
+    font-weight: bold;
+    font-size: 1.05em;
+}
+
+headerbar dropdown > button {
+    background: #e9f5e8;
+    border: 1px solid #a9d3a6;
+    border-radius: 10px;
+    color: #2f4632;
+}
+
+/* ---- 左のサイドバー ---- */
+.sidebar {
+    background-color: #e4f2e3;
+    padding: 12px 8px 12px 12px;
+}
+
+.sidebar scrolledwindow,
+.project-list {
+    background-color: transparent;
+}
+
+.pane-title {
+    font-weight: bold;
+    font-size: 1.05em;
+    color: #3c6b40;
+    margin-bottom: 4px;
+}
+
+.section-row {
+    padding: 12px 8px 4px 8px;
+}
+
+.section-title {
+    font-size: 0.85em;
+    font-weight: bold;
+    color: #6d8a70;
+}
+
+.item-row {
+    border-radius: 10px;
+    padding: 6px 10px;
+    margin: 1px 0;
+    transition: background-color 200ms ease;
+}
+
+.item-row:hover {
+    background-color: #d5ecd4;
+}
+
+.item-row:selected {
+    background-color: #c4e6c3;
+    color: #23402a;
+}
+
+.item-note {
+    font-size: 0.8em;
+    color: #6d8a70;
+}
+
+.item-id {
+    font-family: monospace;
+    font-size: 0.85em;
+    color: #6d8a70;
+    background-color: #f3f9f2;
+    border-radius: 6px;
+    padding: 0 6px;
+}
+
+/* ---- 右の作業場所 ---- */
+.main-area {
+    padding: 14px;
+}
+
+.card {
+    background-color: #ffffff;
+    border: 1px solid #d3e9d1;
+    border-radius: 14px;
+    padding: 14px 16px;
+}
+
+.placeholder {
+    color: #8aa58c;
+    font-size: 1.05em;
+}
+
+.prop-key {
+    color: #6d8a70;
+}
+
+.prop-val {
+    color: #2f4632;
+}
+
+/* ---- 下の状態表示 ---- */
+.statusbar {
+    background-color: #e4f2e3;
+    border-top: 1px solid #cfe5cd;
+    color: #4f6e53;
+    font-size: 0.9em;
+    padding: 5px 12px;
+}
+
+paned > separator {
+    background-color: #cfe5cd;
+    min-width: 1px;
+}
+
+.prop-heading {
+    font-size: 0.85em;
+    font-weight: bold;
+    color: #6d8a70;
+    margin-top: 6px;
+}

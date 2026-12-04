@@ -1,0 +1,73 @@
+# English  (key = text)
+# \n becomes a line break.
+
+app.title = Gamer's Programming Soft 1
+
+default.project = New project
+default.module = Main
+
+sidebar.title = Project
+section.files = Files
+section.structs = Structs
+section.data = Data
+section.routines = Routines
+section.externs = External routines
+
+editor.title = Routine editor
+editor.placeholder = The lines of a routine (program chips) will appear here.\nThe editor comes in the next stage.
+
+props.title = Properties
+props.none = Select an item in the list on the left.
+props.kind = Kind
+props.name = Name
+props.id = ID
+props.scope = Scope
+props.file = File
+props.routine = Routine
+props.type = Type
+props.size = Size
+props.init = Initial value
+props.conv = Calling convention
+props.uses = Saved registers
+props.lines = Lines
+props.contents = Items
+props.symbol = Symbol
+props.library = Library
+props.members = Members
+
+ent.file = File
+ent.struct = Struct
+ent.routine = Routine
+ent.extern = External routine
+
+datakind.var = Variable
+datakind.const = Constant
+datakind.string = String
+datakind.bytes = Bytes
+
+scope.global = Global
+scope.file = File
+scope.routine = Routine
+
+type.struct = struct
+type.signed = signed
+type.unsigned = unsigned
+unit.bytes = bytes
+
+conv.unknown = Unknown
+conv.none = None
+conv.sysv = Linux API (System V ABI)
+conv.syscall = Linux API (system call)
+conv.original = Original
+
+status.mode = Mode
+status.target = Target
+status.project_file = Project file
+status.unsaved = (not saved)
+mode.app = Applications on an OS
+mode.os = OS development
+target.x86_64 = Intel64 (x86-64)
+target.arm64 = ARM64
+
+error = Error
+error.open = Could not open
