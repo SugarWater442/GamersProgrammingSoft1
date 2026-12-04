@@ -12,7 +12,7 @@
 - 対象: Linux (Windows では WSL2 の上で動かします)
 - ライセンス: MIT
 
-## 今できること (段階 1〜6)
+## 今できること (段階 1〜7)
 
 - やわらかい緑のテーマのウィンドウ、日本語 / English の切り替え (右上)
 - プロジェクトの新規作成 (OS内のソフト用 / OS開発用)、開く、保存 (`.gps1`)
@@ -71,6 +71,19 @@
   - 何も選んでいないときのパネル (プロジェクトの設定) の「ブートセクタにする」に
     チェックを入れると、出力を 512 バイトにして最後に `55 AA` を付けます (510 バイトを超えるとエラー)
   - サンプル `samples/boot.gps1` は、電源を入れると画面に文字を出すブートセクタです
+
+- **ライブラリの出力と利用** (段階 7)
+  - プロジェクトの設定の「出力」で、実行ファイル・スタティックライブラリ (`.a`)・
+    共有ライブラリ (`.so`)・その両方を選べます (OS内のソフト用)
+  - スコープが「グローバル」のルーチン (`.a` ではデータも) が、外から使える記号になります。
+    記号の名前はルーチン・データの名前です (C 言語から呼ぶなら英数字の名前にします)
+  - `.a` は `out/lib名前.a`、`.so` は `out/lib名前.so` にできます。どちらも Linux の標準の形で、
+    このソフトが自分で書き出します (ar や ld は使いません)。C 言語のプログラムからも使えます
+  - 使う側では「外部ルーチン」を登録し、ライブラリ欄に
+    - `.a` なら、プロジェクトファイルからの場所 (例: `out/libmathlib.a`)。ビルドのときに中身を取り込みます
+    - `.so` なら名前 (例: `libmathlib.so`)。実行するとき、実行ファイルと同じフォルダから読み込まれます
+  - 取り込める `.a` は、このソフトで作ったものだけです (ほかのツールの `.a` はエラーになります)
+  - 共有ライブラリで外に見せるのはルーチンだけです (データは `.a` だけ)
 
 構造体の編集画面はまだありません (サンプルの構造体を表示できます)。
 
@@ -207,6 +220,16 @@ qemu-system-i386 -drive format=raw,file=samples/out/boot.bin
 
 QEMU のウィンドウに `Hello from the boot sector!` と出れば成功です (閉じるときはウィンドウの × で)。
 
+### ライブラリを作って使う
+
+```
+./build/gps1-build samples/mathlib.gps1             # out/libmathlib.a と out/libmathlib.so を作る
+./build/gps1-build --run samples/usemath_a.gps1     # .a を取り込んだ実行ファイル
+./build/gps1-build --run samples/usemath_so.gps1    # .so を読み込む実行ファイル
+```
+
+どちらも `value = 49` と `value = 50` を出します。
+
 ### うまくいかないとき
 
 - `GTK 4 が見つかりません` と出る → 「2. ビルドに使う道具を入れる」をもう一度。
@@ -222,7 +245,7 @@ QEMU のウィンドウに `Hello from the boot sector!` と出れば成功で�
 src/core/    プロジェクトのデータ (識別ID、型、データ・ルーチン、保存/読み込み)
 src/ir/      中間表現 (CPU に依存しない形) とビルド前のチェック、診断
 src/backend/ CPU ごとのコード生成 (x86_64/ … x86-64 の機械語を直接作る)
-src/output/  番地を決めて ELF64 実行ファイル / .bin を書き出す (リンカに当たる部分も自前)
+src/output/  番地を決めて ELF64 実行ファイル / .so / .a / .bin を書き出す (リンカに当たる部分も自前)
 src/ui/      画面 (GTK 4)、テーマ、言語切り替え
 tools/       gps1-build (画面を使わないビルド)
 data/theme/  見た目 (green.css で色・余白・角丸を調整できます)
@@ -257,7 +280,7 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
 - Runs on Linux (on Windows, use WSL2)
 - MIT License
 
-## What works now (stages 1 to 6)
+## What works now (stages 1 to 7)
 
 - Soft green window, Japanese / English switch (top right)
 - New project (applications on an OS / OS development), open, save (`.gps1`)
@@ -310,6 +333,21 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
     `sudo apt install qemu-system-x86`, then
     `./build/gps1-build samples/boot.gps1` and
     `qemu-system-i386 -drive format=raw,file=samples/out/boot.bin`
+
+- **Libraries** (stage 7)
+  - "Output" in the project settings chooses an executable, a static library (`.a`),
+    a shared library (`.so`) or both (applications only)
+  - Routines with global scope (and, in a `.a`, data too) become symbols other programs can use.
+    The symbol name is the item's name (use ASCII names if C code will call it)
+  - Files go to `out/libNAME.a` and `out/libNAME.so`. Both are standard Linux formats written by
+    this program itself (no ar / ld), so C programs can use them too
+  - To use one, register an external routine and write as its library
+    the `.a` path relative to the project file (e.g. `out/libmathlib.a`; its code is copied in when building)
+    or the `.so` name (e.g. `libmathlib.so`; loaded at run time from the executable's folder)
+  - Only `.a` files made by this software can be linked in (others give an error)
+  - A shared library exports routines only (data only in a `.a`)
+  - Try `./build/gps1-build samples/mathlib.gps1`, then
+    `./build/gps1-build --run samples/usemath_a.gps1` and `./build/gps1-build --run samples/usemath_so.gps1`
 
 There is no struct editor yet.
 

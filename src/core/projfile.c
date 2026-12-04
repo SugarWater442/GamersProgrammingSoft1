@@ -94,6 +94,9 @@ void project_write(const Project *p, StrBuf *out)
     kv_bare(out, "next_id", p->next_id);
     if (p->entry_id != NULL) kv_bare(out, "entry", p->entry_id);
     if (p->boot) kv_bare(out, "boot", "1");
+    if (p->output == OUT_STATIC) kv_bare(out, "output", "static");
+    else if (p->output == OUT_SHARED) kv_bare(out, "output", "shared");
+    else if (p->output == OUT_BOTH) kv_bare(out, "output", "both");
     sb_putc(out, '\n');
 
     for (i = 0; i < p->nmodules; i++) {
@@ -587,6 +590,14 @@ static int handle_record(Loader *ld, const Record *rec)
         if (v != NULL && ident_is_valid(v)) str_replace(&p->entry_id, v);
         v = rec_get(rec, "boot");
         p->boot = (v != NULL && strcmp(v, "1") == 0);
+        v = rec_get(rec, "output");
+        p->output = OUT_EXEC;
+        if (v != NULL) {
+            if (strcmp(v, "static") == 0) p->output = OUT_STATIC;
+            else if (strcmp(v, "shared") == 0) p->output = OUT_SHARED;
+            else if (strcmp(v, "both") == 0) p->output = OUT_BOTH;
+            else if (strcmp(v, "exec") != 0) return fail(ld, "bad output", v);
+        }
         return 0;
     }
     if (strcmp(kw, "module") == 0) {

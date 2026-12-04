@@ -291,7 +291,7 @@ void mw_view_output(MainWin *w)
     if (!w->out_running) {
         sb_init(&sb);
         diag_init(&dl);
-        generate_listing(w->project, &sb, &dl);
+        generate_listing(w->project, w->path, &sb, &dl);
         set_text(&w->out_asm, sb.buf);
         copy_diags(&w->out_diags, &dl);
         diag_free(&dl);
@@ -439,13 +439,22 @@ void build_now(MainWin *w, int run)
     copy_diags(&w->out_diags, &dl);
     set_text(&w->out_asm, res.listing);
     set_text(&w->out_path, rc == 0 ? res.out_path : NULL);
+    if (rc == 0 && res.out_path2 != NULL) {
+        /* .a と .so の両方: 2 つの名前を並べて見せる */
+        StrBuf both;
+        sb_init(&both);
+        sb_printf(&both, "%s, %s", res.out_path2, res.out_path);
+        set_text(&w->out_path, both.buf);
+        sb_free(&both);
+    }
     set_text(&w->out_run_text, NULL);
     set_text(&w->out_run_state, NULL);
 
     sb_init(&sb);
     if (rc == 0) {
         mw_message(w, tr("msg.built"));
-        if (run && w->project->mode == MODE_APP) start_run(w, res.out_path);
+        if (run && w->project->mode == MODE_APP && w->project->output == OUT_EXEC)
+            start_run(w, res.out_path);
         else if (w->out_win != NULL) out_update(w);
     } else {
         sb_printf(&sb, tr("msg.build_failed"), dl.n);

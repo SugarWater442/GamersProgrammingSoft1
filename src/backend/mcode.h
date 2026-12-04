@@ -41,11 +41,13 @@ typedef struct MSection {
 #define MR_ABS16  3
 
 typedef struct MReloc {
-    long at;
-    long next;
-    int  sec;
-    long off;
-    int  kind;   /* MR_* */
+    long  at;
+    long  next;
+    int   sec;
+    long  off;
+    int   kind;   /* MR_* */
+    char *sym;    /* NULL でなければ、まだ場所の決まらない外の記号 (スタティックライブラリの関数)。
+                     リンクで sec / off が決まったら NULL に戻す */
 } MReloc;
 
 /* 一覧の 1 行 (len = 0 ならコメントや見出しだけの行) */
@@ -63,6 +65,15 @@ typedef struct MImport {
     long  got;
 } MImport;
 
+/* ライブラリとして外から使えるようにする記号 (グローバルなルーチン・データ) */
+typedef struct MExport {
+    char *name;
+    int   sec;
+    long  off;
+    long  size;
+    int   is_func;
+} MExport;
+
 typedef struct MCode {
     MSection  sec[SEC__COUNT];
     MReloc   *relocs;
@@ -77,6 +88,8 @@ typedef struct MCode {
     int       boot;         /* OS開発用: ブートセクタ (510 バイトまで埋めて 55 AA) */
     MImport  *imports;      /* 動的リンクする関数 (0 個なら静的な実行ファイル) */
     int       nimports;
+    MExport  *exports;      /* ライブラリにするとき外に見せる記号 */
+    int       nexports;
 } MCode;
 
 void mcode_init(MCode *m);
@@ -90,6 +103,9 @@ void mcode_align(MCode *m, int sec, long align, unsigned char fill);
 void mcode_reloc(MCode *m, long at, long next, int sec, long off, int kind);
 void mcode_line(MCode *m, int sec, long off, long len, const char *text);
 void mcode_import(MCode *m, const char *symbol, const char *library, long got);
+/* 場所の決まらない外の記号への相対アドレス (MR_REL32) */
+void mcode_reloc_sym(MCode *m, long at, long next, const char *sym, int kind);
+void mcode_export(MCode *m, const char *name, int sec, long off, long size, int is_func);
 
 /*
  * 一覧を文字にする。base[] は各セクションの先頭の番地
@@ -97,7 +113,8 @@ void mcode_import(MCode *m, const char *symbol, const char *library, long got);
  */
 void mcode_listing(const MCode *m, const long long base[SEC__COUNT], StrBuf *out);
 
-/* 再配置を当てはめる (text を書き換える)。範囲外があれば -1 */
+/* 再配置を当てはめる (text を書き換える)。範囲外があれば -1。
+   場所の決まらない外の記号 (sym) は飛ばす (0 のまま) */
 int mcode_apply_relocs(MCode *m, const long long base[SEC__COUNT]);
 
 #endif

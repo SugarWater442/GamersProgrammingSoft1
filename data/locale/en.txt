@@ -387,7 +387,7 @@ panel.ret_to = Store result in
 panel.none = none
 panel.symbol_hint = e.g. printf
 panel.add_param = + Add argument
-panel.extern_hint = Calls a function in a shared library (e.g. libc.so.6). The executable gets dynamic link information and the library is loaded when it runs. Use the System V calling convention. When passing a string, make the array one element longer so that it ends with 0.
+panel.extern_hint = Calls a function in a shared library (e.g. libc.so.6). For a static library made by this software, write its place relative to the project file (e.g. out/libmathlib.a) as the library; its contents are copied in when building. The executable gets dynamic link information and the library is loaded when it runs. Use the System V calling convention. When passing a string, make the array one element longer so that it ends with 0.
 panel.routine_hint = Arguments and the return value are the routine's own data items, chosen by their role (with the System V or syscall convention). Locals, arguments and the return value live on the stack and are new on every call (fixed places with the original convention).
 props.ret = Return value
 props.params = Arguments
@@ -411,3 +411,18 @@ props.boot_hint = Make a boot sector (pad to 512 bytes and end with 55 AA)
 panel.project_title = Project settings
 panel.project_hint_os = OS development: the output is a .bin file (raw machine code). As a boot sector, the BIOS loads it at 0x7C00 and runs it. Each routine can choose its code size (16/32/64-bit).
 panel.project_hint_app = Application: the output is a Linux executable (ELF64).
+
+# ---- Stage 7: libraries ----
+diag.31 = "%s" cannot be used as a library symbol name (no spaces)
+diag.32 = There are two global items named "%s". Give them different names in a library
+diag.33 = Cannot read the library %s (build that library's project first)
+diag.34 = %s is not a library made by this software, or it is broken
+diag.35 = Symbol "%s" was not found in the libraries
+diag.36 = Symbol "%s" is in more than one library
+props.output = Output
+output.exec = Executable
+output.static = Static library (.a)
+output.shared = Shared library (.so)
+output.both = Both .a and .so
+btn.run_lib_tip = A library cannot run by itself (run it from a project that uses it)
+panel.project_hint_lib = Library: routines with global scope (and, in a .a, data too) become symbols other programs can use. The symbol name is the routine or data name (use ASCII letters if C code will call it). The .a goes to out/libNAME.a and the .so to out/libNAME.so. To use one, register an external routine and write the .a path (e.g. out/libmathlib.a) or the .so name (e.g. libmathlib.so) as its library.

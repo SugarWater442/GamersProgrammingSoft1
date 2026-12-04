@@ -137,7 +137,7 @@ static int first_diag(int mode, const char *data, const char *body)
     if (p == NULL) return -1;
     sb_init(&sb);
     diag_init(&dl);
-    generate_listing(p, &sb, &dl);
+    generate_listing(p, NULL, &sb, &dl);
     code = dl.n > 0 ? dl.items[0].code : 0;
     sb_free(&sb);
     diag_free(&dl);
@@ -809,7 +809,7 @@ static void test_call_diags(void)
             p->routines[0]->uses = xstrdup("rbx, rsp");
             sb_init(&sb);
             diag_init(&dl);
-            generate_listing(p, &sb, &dl);
+            generate_listing(p, NULL, &sb, &dl);
             CHECK(dl.n > 0 && dl.items[0].code == DG_BAD_USES);
             sb_free(&sb);
             diag_free(&dl);
@@ -837,7 +837,7 @@ static int narrow_diag(int bits, const char *data, const char *body, int boot)
     p->boot = boot;
     sb_init(&sb);
     diag_init(&dl);
-    generate_listing(p, &sb, &dl);
+    generate_listing(p, NULL, &sb, &dl);
     code = dl.n > 0 ? dl.items[0].code : 0;
     if (code != 0 && getenv("GPS1_TEST_VERBOSE")) print_diags(&dl);
     sb_free(&sb);
@@ -938,7 +938,7 @@ static void test_narrow(void)
             p->routines[0]->bits = 16;
             sb_init(&sb);
             diag_init(&dl);
-            generate_listing(p, &sb, &dl);
+            generate_listing(p, NULL, &sb, &dl);
             c = dl.n > 0 ? dl.items[0].code : 0;
             CHECK(c == DG_BITS_IN_APP);
             sb_free(&sb);
@@ -1000,6 +1000,151 @@ static void test_narrow(void)
     }
 }
 
+/* ビルドして最初の診断の番号を返す (ライブラリを g_outdir から探す) */
+static int build_diag(Project *p)
+{
+    char path[512];
+    BuildResult res;
+    DiagList dl;
+    int code;
+
+    g_count++;
+    snprintf(path, sizeof(path), "%s/bd%d.gps1", g_outdir, g_count);
+    diag_init(&dl);
+    build_project(p, path, g_outdir, &res, &dl);
+    code = dl.n > 0 ? dl.items[0].code : 0;
+    build_result_free(&res);
+    diag_free(&dl);
+    return code;
+}
+
+/* usemath と同じ呼び出しをするプロジェクト (library は .a か .so) */
+static Project *use_math(const char *library, const char *square_symbol)
+{
+    StrBuf ex;
+    Project *p;
+
+    sb_init(&ex);
+    sb_printf(&ex,
+        "extern id=00021 name=\"square\" module=00000 symbol=\"%s\" library=\"%s\" conv=sysv ret=u64\n"
+        "  param name=\"x\" type=u64\n"
+        "endextern\n"
+        "extern id=00022 name=\"add\" module=00000 symbol=\"add\" library=\"%s\" conv=sysv ret=u64\n"
+        "  param name=\"a\" type=u64\n"
+        "  param name=\"b\" type=u64\n"
+        "endextern\n"
+        "extern id=00023 name=\"show\" module=00000 symbol=\"show\" library=\"%s\" conv=sysv\n"
+        "  param name=\"v\" type=u64\n"
+        "endextern\n", square_symbol, library, library, library);
+    p = make_project(MODE_APP,
+        "data id=00010 name=\"v\" module=00000 scope=global kind=var type=u64\n",
+        "chip op=call_extern a=\"extern:00021\" b=\"data:00010\" arg1=\"imm:7\"\n"
+        "chip op=call_extern a=\"extern:00023\" arg1=\"data:00010\"\n"
+        "chip op=call_extern a=\"extern:00022\" b=\"data:00010\" arg1=\"data:00010\" arg2=\"imm:1\"\n"
+        "chip op=call_extern a=\"extern:00023\" arg1=\"data:00010\"\n"
+        "chip op=ret\n", ex.buf);
+    sb_free(&ex);
+    return p;
+}
+
+static void test_libs(void)
+{
+    Project *p;
+    char path[512];
+    char err[256];
+    BuildResult res;
+    DiagList dl;
+    StrBuf out;
+    FILE *f;
+    char magic[8];
+
+    printf("libraries (.a / .so)\n");
+    snprintf(path, sizeof(path), "%s/samples/mathlib.gps1", g_srcdir);
+    p = project_load(path, err, sizeof(err));
+    CHECK(p != NULL);
+    if (p == NULL) { printf("  %s\n", err); return; }
+    CHECK(p->output == OUT_BOTH);
+    diag_init(&dl);
+    CHECK(build_project(p, path, g_outdir, &res, &dl) == 0);
+    if (dl.n) print_diags(&dl);
+    CHECK(res.out_path != NULL && strstr(res.out_path, "libmathlib.so") != NULL);
+    CHECK(res.out_path2 != NULL && strstr(res.out_path2, "libmathlib.a") != NULL);
+    if (res.out_path2 != NULL && (f = fopen(res.out_path2, "rb")) != NULL) {
+        CHECK(fread(magic, 1, 8, f) == 8 && memcmp(magic, "!<arch>\n", 8) == 0);
+        fclose(f);
+    }
+    build_result_free(&res);
+    diag_free(&dl);
+
+    /* 保存と読み込みで output が残る */
+    {
+        StrBuf sb;
+        Project *q;
+        sb_init(&sb);
+        project_write(p, &sb);
+        q = project_read(sb.buf, err, sizeof(err));
+        CHECK(q != NULL && q->output == OUT_BOTH);
+        if (q) project_free(q);
+        sb_free(&sb);
+    }
+    project_free(p);
+
+    /* .a を取り込む・.so を実行時に読み込む */
+    p = use_math("libmathlib.a", "square");
+    if (p != NULL) {
+        sb_init(&out);
+        CHECK(build_and_run(p, &out) == 0);
+        CHECK(out.buf != NULL && strcmp(out.buf, "value = 49\nvalue = 50\n") == 0);
+        if (out.buf && strcmp(out.buf, "value = 49\nvalue = 50\n") != 0) printf("  out=[%s]\n", out.buf);
+        sb_free(&out);
+        project_free(p);
+    }
+    p = use_math("libmathlib.so", "square");
+    if (p != NULL) {
+        sb_init(&out);
+        CHECK(build_and_run(p, &out) == 0);
+        CHECK(out.buf != NULL && strcmp(out.buf, "value = 49\nvalue = 50\n") == 0);
+        if (out.buf && strcmp(out.buf, "value = 49\nvalue = 50\n") != 0) printf("  out=[%s]\n", out.buf);
+        sb_free(&out);
+        project_free(p);
+    }
+
+    /* 診断 */
+    p = use_math("nothing.a", "square");
+    if (p != NULL) { CHECK(build_diag(p) == DG_LIB_OPEN); project_free(p); }
+    p = use_math("libmathlib.a", "cube");
+    if (p != NULL) { CHECK(build_diag(p) == DG_UNDEF_SYMBOL); project_free(p); }
+    p = use_math("libmathlib.so", "square");
+    if (p != NULL) {
+        /* .so を .a として読もうとしたら */
+        free(p->externs[0]->library);
+        p->externs[0]->library = xstrdup("libmathlib.so.a");
+        CHECK(build_diag(p) == DG_LIB_OPEN);
+        project_free(p);
+    }
+    {
+        /* .a ではないファイル */
+        snprintf(path, sizeof(path), "%s/fake.a", g_outdir);
+        f = fopen(path, "wb");
+        if (f) { fputs("!<arch>\nnot really\n", f); fclose(f); }
+        p = use_math("fake.a", "square");
+        if (p != NULL) { CHECK(build_diag(p) == DG_LIB_FORMAT); project_free(p); }
+    }
+    p = make_project(MODE_APP, NULL, "chip op=ret\n",
+        "routine id=00002 name=\"two words\" module=00000 scope=global conv=sysv\n"
+        "endroutine\n");
+    if (p != NULL) { p->output = OUT_STATIC; CHECK(build_diag(p) == DG_BAD_EXPORT); project_free(p); }
+    p = make_project(MODE_APP,
+        "data id=00010 name=\"main\" module=00000 scope=global kind=var type=u64\n",
+        "chip op=ret\n", NULL);
+    if (p != NULL) { p->output = OUT_SHARED; CHECK(build_diag(p) == DG_DUP_EXPORT); project_free(p); }
+    /* ライブラリには始まりのルーチンが要らない (ルーチンが無くてもよい) */
+    p = make_project(MODE_APP,
+        "data id=00010 name=\"table\" module=00000 scope=global kind=var type=u64 init=\"5\"\n",
+        "chip op=ret\n", NULL);
+    if (p != NULL) { p->output = OUT_STATIC; CHECK(build_diag(p) == 0); project_free(p); }
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_srcdir = argv[1];
@@ -1016,6 +1161,7 @@ int main(int argc, char **argv)
     test_extern();
     test_call_diags();
     test_narrow();
+    test_libs();
 
     printf("\n%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

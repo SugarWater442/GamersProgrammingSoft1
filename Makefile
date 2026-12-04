@@ -27,6 +27,7 @@ CORE_SRC = src/core/util.c \
            src/backend/mcode.c \
            src/backend/x86_64/x86_64.c \
            src/output/image.c \
+           src/output/elflib.c \
            src/output/output.c
 
 UI_SRC   = src/ui/main.c \

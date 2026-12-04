@@ -1278,7 +1278,7 @@ static void build_routine_form(MainWin *w, Routine *r)
         g_object_set(e, "placeholder-text", tr("panel.uses_hint"), NULL);
         grid_row(grid, &row, tr("props.uses"), e);
     }
-    {
+    if (p->mode == MODE_OS || p->output == OUT_EXEC) {   /* ライブラリには始まりが無い */
         GtkWidget *cb = gtk_check_button_new_with_label(tr("props.entry_hint"));
         int is_entry = p->entry_id ? strcmp(p->entry_id, r->id) == 0
                                    : (p->nroutines > 0 && p->routines[0] == r);
@@ -1626,6 +1626,16 @@ static void on_boot_toggled(GtkCheckButton *cb, gpointer data)
     mw_refresh(w, RF_TITLE | RF_PANEL);
 }
 
+static void apply_project_index(MainWin *w, int field, int index)
+{
+    (void)field;
+    if (index < 0 || index > OUT_BOTH || index == w->project->output) return;
+    mw_begin_change(w);
+    w->project->output = index;
+    w->project->dirty = 1;
+    mw_refresh(w, RF_LIST | RF_TITLE | RF_PANEL);
+}
+
 static void build_project_form(MainWin *w)
 {
     Project *p = w->project;
@@ -1637,6 +1647,15 @@ static void build_project_form(MainWin *w)
     grid_row(grid, &row, tr("props.name"), make_entry(w, p->name, 0, apply_project_text));
     grid_row(grid, &row, tr("status.mode"),
              value_label(p->mode == MODE_OS ? tr("mode.os") : tr("mode.app")));
+    if (p->mode == MODE_APP) {
+        const char *outs[4];
+        outs[OUT_EXEC] = tr("output.exec");
+        outs[OUT_STATIC] = tr("output.static");
+        outs[OUT_SHARED] = tr("output.shared");
+        outs[OUT_BOTH] = tr("output.both");
+        grid_row(grid, &row, tr("props.output"),
+                 make_drop(w, outs, 4, p->output, 0, apply_project_index));
+    }
     if (p->mode == MODE_OS) {
         GtkWidget *cb = gtk_check_button_new_with_label(tr("props.boot_hint"));
         gtk_check_button_set_active(GTK_CHECK_BUTTON(cb), p->boot);
@@ -1646,7 +1665,8 @@ static void build_project_form(MainWin *w)
     gtk_box_append(GTK_BOX(w->panel_box), grid);
     gtk_box_append(GTK_BOX(w->panel_box),
                    hint_label(p->mode == MODE_OS ? tr("panel.project_hint_os")
-                                                 : tr("panel.project_hint_app")));
+                              : p->output == OUT_EXEC ? tr("panel.project_hint_app")
+                              : tr("panel.project_hint_lib")));
     gtk_box_append(GTK_BOX(w->panel_box),
                    ui_label(mw_routine(w) ? tr("panel.hint_editor") : tr("props.none"), "placeholder"));
 }

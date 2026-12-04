@@ -36,6 +36,7 @@ void ir_free(IrProgram *prog)
         free(prog->data[i].name);
         free(prog->data[i].id);
         free(prog->data[i].bytes);
+        free(prog->data[i].export_name);
     }
     for (i = 0; i < prog->nfuncs; i++) {
         IrFunc *f = &prog->funcs[i];
@@ -57,7 +58,10 @@ void ir_free(IrProgram *prog)
         free(f->sym);
         free(f->name);
         free(f->routine_id);
+        free(f->export_name);
     }
+    for (i = 0; i < prog->nstatics; i++) free(prog->statics[i]);
+    free(prog->statics);
     for (i = 0; i < prog->nimports; i++) {
         free(prog->imports[i].symbol);
         free(prog->imports[i].library);
@@ -233,6 +237,7 @@ static void irdata_free(IrData *x)
     free(x->name);
     free(x->id);
     free(x->bytes);
+    free(x->export_name);
     memset(x, 0, sizeof(*x));
 }
 
@@ -260,6 +265,8 @@ static void build_data(const Project *p, IrProgram *prog, DiagList *dl)
         if (data_in_frame(p, p->data[i])) continue;
         x = &prog->data[prog->ndata];
         if (make_data(p, p->data[i], x, dl) != 0 && x->sym == NULL) continue;
+        if (prog->output != OUT_EXEC && p->data[i]->scope == SCOPE_GLOBAL)
+            x->export_name = xstrdup(p->data[i]->name);
         prog->ndata++;
     }
 }
@@ -485,7 +492,36 @@ static void build_frame(const Project *p, const Routine *r, IrFunc *f, DiagList 
     if (f->has_frame && (f->frame_size + 8 * (long)f->nuses) % 16 != 0) f->frame_size += 8;
 }
 
-static int add_import(IrProgram *prog, const char *symbol, const char *library)
+int ir_is_static_lib(const char *library)
+{
+    size_t n;
+
+    if (library == NULL) return 0;
+    n = strlen(library);
+    return n > 2 && strcmp(library + n - 2, ".a") == 0;
+}
+
+int ir_symbol_ok(const char *name)
+{
+    const unsigned char *s = (const unsigned char *)name;
+
+    if (s == NULL || *s == '\0') return 0;
+    for (; *s; s++)
+        if (*s <= ' ' || *s == 0x7f) return 0;
+    return 1;
+}
+
+static void add_static(IrProgram *prog, const char *library)
+{
+    int i;
+
+    for (i = 0; i < prog->nstatics; i++)
+        if (strcmp(prog->statics[i], library) == 0) return;
+    prog->statics = (char **)xrealloc(prog->statics, sizeof(char *) * (size_t)(prog->nstatics + 1));
+    prog->statics[prog->nstatics++] = xstrdup(library);
+}
+
+int ir_add_import(IrProgram *prog, const char *symbol, const char *library)
 {
     int i;
     IrImport *im;
@@ -565,7 +601,12 @@ static int build_call(const Project *p, IrProgram *prog, const Routine *r, int l
     }
     in->call.conv = e->conv;
     in->call.variadic = e->variadic;
-    add_import(prog, e->symbol, e->library);
+    if (ir_is_static_lib(e->library)) {
+        in->call.is_static = 1;
+        add_static(prog, e->library);
+    } else {
+        ir_add_import(prog, e->symbol, e->library);
+    }
     return 0;
 }
 
@@ -583,6 +624,7 @@ static void build_func(const Project *p, IrProgram *prog, const Routine *r, IrFu
     f->routine_id = xstrdup(r->id);
     f->conv = r->conv;
     f->bits = r->bits ? r->bits : 64;
+    if (prog->output != OUT_EXEC && r->scope == SCOPE_GLOBAL) f->export_name = xstrdup(r->name);
     if (p->mode == MODE_APP && f->bits != 64) diag_add(dl, DG_BITS_IN_APP, r->id, -1, r->name);
     f->insns = (IrInsn *)xcalloc((size_t)(r->nchips + 1), sizeof(IrInsn));
     f->n = 0;
@@ -636,6 +678,43 @@ static void build_func(const Project *p, IrProgram *prog, const Routine *r, IrFu
     }
 }
 
+/* ライブラリで外に見せる名前が使えるか、重なっていないか */
+static void check_exports(IrProgram *prog, DiagList *dl)
+{
+    const char **names;
+    const char **ids;
+    int n = 0;
+    int i;
+    int j;
+
+    names = (const char **)xmalloc(sizeof(char *) * (size_t)(prog->nfuncs + prog->ndata + 1));
+    ids = (const char **)xmalloc(sizeof(char *) * (size_t)(prog->nfuncs + prog->ndata + 1));
+    for (i = 0; i < prog->nfuncs; i++)
+        if (prog->funcs[i].export_name) {
+            ids[n] = prog->funcs[i].routine_id;
+            names[n++] = prog->funcs[i].export_name;
+        }
+    for (i = 0; i < prog->ndata; i++)
+        if (prog->data[i].export_name) {
+            ids[n] = prog->data[i].id;
+            names[n++] = prog->data[i].export_name;
+        }
+    for (i = 0; i < n; i++) {
+        if (!ir_symbol_ok(names[i])) {
+            diag_add(dl, DG_BAD_EXPORT, NULL, -1, names[i]);
+            continue;
+        }
+        for (j = 0; j < i; j++)
+            if (strcmp(names[i], names[j]) == 0) {
+                diag_add(dl, DG_DUP_EXPORT, NULL, -1, names[i]);
+                break;
+            }
+    }
+    (void)ids;
+    free(names);
+    free(ids);
+}
+
 int ir_build(const Project *p, IrProgram *prog, DiagList *dl)
 {
     int i;
@@ -648,6 +727,7 @@ int ir_build(const Project *p, IrProgram *prog, DiagList *dl)
     prog->target = p->target;
     prog->name = xstrdup(p->name);
     prog->boot = (p->mode == MODE_OS && p->boot);
+    prog->output = (p->mode == MODE_APP) ? p->output : OUT_EXEC;
 
     build_data(p, prog, dl);
 
@@ -657,11 +737,17 @@ int ir_build(const Project *p, IrProgram *prog, DiagList *dl)
         prog->nfuncs++;
     }
 
+    check_exports(prog, dl);
+
     entry = NULL;
     if (p->entry_id != NULL) entry = project_find_routine(p, p->entry_id);
     if (entry == NULL && p->nroutines > 0) entry = p->routines[0];
-    if (entry == NULL) diag_add(dl, DG_NO_ROUTINE, NULL, -1, NULL);
-    else prog->entry_sym = make_sym("r_", entry->id);
+    if (entry == NULL) {
+        /* ライブラリには始まりのルーチンは要らない */
+        if (prog->output == OUT_EXEC) diag_add(dl, DG_NO_ROUTINE, NULL, -1, NULL);
+    } else {
+        prog->entry_sym = make_sym("r_", entry->id);
+    }
 
     return (dl->n == before) ? 0 : -1;
 }

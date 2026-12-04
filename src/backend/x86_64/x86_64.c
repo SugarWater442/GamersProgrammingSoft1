@@ -1537,7 +1537,13 @@ static void call_with_args(Ctx *c, const IrInsn *in)
         x_alu(c, ALU_XOR, &eax, &eax);
     }
 
-    if (is_ext) {
+    if (is_ext && k->is_static) {
+        /* スタティックライブラリ (.a) の関数: リンクで中身を取り込み、直接呼ぶ */
+        char sym[300];
+        unsigned char opc = 0xE8;
+        snprintf(sym, sizeof(sym), "ext:%s", in->opr[0].sym);
+        x_rel(c, "call", &opc, 1, sym, in->opr[0].name);
+    } else if (is_ext) {
         char sym[300];
         char t[300];
         snprintf(sym, sizeof(sym), "got:%s", in->opr[0].sym);
@@ -1831,6 +1837,8 @@ static void data_items(Ctx *c, int irs, int sec)
         if (d->align > 1) mcode_align(c->mc, sec, d->align, 0);
         off = c->mc->sec[sec].size;
         sym_define(c, d->sym, sec, off);
+        if (d->export_name != NULL)
+            mcode_export(c->mc, d->export_name, sec, off, d->size > 0 ? d->size : 1, 0);
         if (sec == SEC_BSS) mcode_put(c->mc, sec, NULL, d->size > 0 ? d->size : 1);
         else mcode_put(c->mc, sec, d->bytes, d->size);
         snprintf(t, sizeof(t), "%s (%s)", d->name, d->id);
@@ -1875,6 +1883,9 @@ static int got_slots(Ctx *c)
         if (strcmp(im->library, "libc.so.6") == 0) libc = 1;
         if (strcmp(im->symbol, "exit") == 0) has_exit = 1;
     }
+    if (c->prog->output != OUT_EXEC) return 0;   /* ライブラリは終わり方を決めない */
+    /* 共有ライブラリを使うなら、その中で printf などを使うかもしれないので、いつも libc の exit で終わる */
+    if (c->prog->nimports > 0) libc = 1;
     if (libc && !has_exit) {
         got_slot(c, "exit", "libc.so.6");
         has_exit = 1;
@@ -1897,6 +1908,7 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
     const Sym *s;
     char t[300];
     const IrFunc *ef;
+    long fstart;
 
     memset(&c, 0, sizeof(c));
     c.prog = prog;
@@ -1913,7 +1925,7 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
     data_items(&c, IRS_BSS, SEC_BSS);
 
     mc->entry = 0;
-    if (!is_bin) {
+    if (!is_bin && prog->output == OUT_EXEC) {
         /* _start: 始まりのルーチンを呼んでから exit(0) */
         XOp edi = xreg(7, 4);
         XOp eax = xreg(REG_RAX, 4);
@@ -1967,12 +1979,15 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
             snprintf(t, sizeof(t), "; ---- routine: %s (%s) ----", f->name, f->routine_id);
         mcode_line(mc, SEC_TEXT, mc->sec[SEC_TEXT].size, 0, t);
         sym_define(&c, f->sym, SEC_TEXT, mc->sec[SEC_TEXT].size);
+        fstart = mc->sec[SEC_TEXT].size;
         note(&c, "%s:", f->name, NULL);
         prologue(&c, f);
         for (j = 0; j < f->n; j++) insn(&c, &f->insns[j]);
         /* 最後まで来たら戻る (次のルーチンに落ちていかないように) */
         c.in = NULL;
         epilogue(&c, f, "end of routine");
+        if (f->export_name != NULL)
+            mcode_export(mc, f->export_name, SEC_TEXT, fstart, mc->sec[SEC_TEXT].size - fstart, 1);
     }
     c.func = NULL;
     c.in = NULL;
@@ -1980,6 +1995,11 @@ int x86_64_generate(const IrProgram *prog, MCode *mc, DiagList *dl)
     /* 場所の決まっていなかった記号を、再配置に直す */
     for (i = 0; i < c.nfixes; i++) {
         s = sym_find(&c, c.fixes[i].sym);
+        if (s == NULL && strncmp(c.fixes[i].sym, "ext:", 4) == 0) {
+            /* スタティックライブラリの関数: 場所はリンクで決まる */
+            mcode_reloc_sym(mc, c.fixes[i].at, c.fixes[i].next, c.fixes[i].sym + 4, c.fixes[i].kind);
+            continue;
+        }
         if (s == NULL) {
             diag_add(dl, DG_NOT_YET, c.fixes[i].routine_id, c.fixes[i].line, c.fixes[i].sym);
             c.errors++;

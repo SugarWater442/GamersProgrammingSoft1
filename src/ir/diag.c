@@ -93,6 +93,12 @@ void diag_describe(const Diag *d, StrBuf *out)
     case DG_BAD_POINTER:   sb_printf(out, "%s cannot hold an address in 16-bit code (use bx, si, di or bp)", a); break;
     case DG_FRAME_BITS:    sb_printf(out, "routine \"%s\" is 16/32-bit and cannot keep its data on the stack", a); break;
     case DG_BOOT_TOO_BIG:  sb_printf(out, "the boot sector is too large (%s bytes, 510 at most)", a); break;
+    case DG_BAD_EXPORT:    sb_printf(out, "\"%s\" cannot be used as a library symbol name (no spaces)", a); break;
+    case DG_DUP_EXPORT:    sb_printf(out, "two global items are both named \"%s\"", a); break;
+    case DG_LIB_OPEN:      sb_printf(out, "cannot read the library %s", a); break;
+    case DG_LIB_FORMAT:    sb_printf(out, "%s is not a library made by this software (or it is broken)", a); break;
+    case DG_UNDEF_SYMBOL:  sb_printf(out, "symbol \"%s\" was not found in the libraries", a); break;
+    case DG_DUP_SYMBOL:    sb_printf(out, "symbol \"%s\" is in more than one library", a); break;
     case DG_TOO_FAR:       sb_puts(out, "the program is too large (an address is out of reach)"); break;
     case DG_IO:            sb_printf(out, "cannot write %s", a); break;
     case DG_NEED_SAVE:     sb_puts(out, "save the project first"); break;

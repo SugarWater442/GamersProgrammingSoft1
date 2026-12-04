@@ -25,7 +25,10 @@ void mcode_free(MCode *m)
     for (i = 0; i < SEC__COUNT; i++) free(m->sec[i].bytes);
     for (i = 0; i < m->nlines; i++) free(m->lines[i].text);
     free(m->lines);
+    for (i = 0; i < m->nrelocs; i++) free(m->relocs[i].sym);
     free(m->relocs);
+    for (i = 0; i < m->nexports; i++) free(m->exports[i].name);
+    free(m->exports);
     for (i = 0; i < m->nimports; i++) {
         free(m->imports[i].symbol);
         free(m->imports[i].library);
@@ -90,6 +93,26 @@ void mcode_reloc(MCode *m, long at, long next, int sec, long off, int kind)
     r->sec = sec;
     r->off = off;
     r->kind = kind;
+    r->sym = NULL;
+}
+
+void mcode_reloc_sym(MCode *m, long at, long next, const char *sym, int kind)
+{
+    mcode_reloc(m, at, next, SEC_TEXT, 0, kind);
+    m->relocs[m->nrelocs - 1].sym = xstrdup(sym);
+}
+
+void mcode_export(MCode *m, const char *name, int sec, long off, long size, int is_func)
+{
+    MExport *x;
+
+    m->exports = (MExport *)xrealloc(m->exports, sizeof(MExport) * (size_t)(m->nexports + 1));
+    x = &m->exports[m->nexports++];
+    x->name = xstrdup(name);
+    x->sec = sec;
+    x->off = off;
+    x->size = size;
+    x->is_func = is_func;
 }
 
 void mcode_line(MCode *m, int sec, long off, long len, const char *text)
@@ -127,6 +150,7 @@ int mcode_apply_relocs(MCode *m, const long long base[SEC__COUNT])
 
     for (i = 0; i < m->nrelocs; i++) {
         r = &m->relocs[i];
+        if (r->sym != NULL) continue;
         p = m->sec[SEC_TEXT].bytes + r->at;
         switch (r->kind) {
         case MR_REL16:

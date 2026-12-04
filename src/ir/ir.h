@@ -54,6 +54,7 @@ typedef struct IrCall {
     int        variadic;    /* 可変長引数なら 1 */
     int        ret_bits;    /* 戻り値の大きさ (0 = 戻り値なし) */
     int        ret_signed;
+    int        is_static;   /* 外部ルーチンがスタティックライブラリ (.a) にあるなら 1 */
 } IrCall;
 
 typedef struct IrInsn {
@@ -94,6 +95,7 @@ typedef struct IrFunc {
     int          ret_item;    /* 戻り値の items の番号 (-1 = なし) */
     char       **uses;        /* 保存するレジスタの名前 */
     int          nuses;
+    char        *export_name; /* ライブラリで外に見せる名前 (NULL = 見せない) */
 } IrFunc;
 
 typedef struct IrData {
@@ -104,6 +106,7 @@ typedef struct IrData {
     long           size;
     long           align;
     unsigned char *bytes;    /* size バイト (IRS_BSS なら NULL) */
+    char          *export_name; /* ライブラリで外に見せる名前 (NULL = 見せない) */
 } IrData;
 
 /* 外部ルーチン (共有ライブラリの関数) */
@@ -124,6 +127,9 @@ typedef struct IrProgram {
     IrImport *imports;
     int      nimports;
     int      boot;           /* ブートセクタにする */
+    int      output;         /* OUT_* (OS開発用ではいつも OUT_EXEC) */
+    char   **statics;        /* 静的リンクするライブラリ (.a) のパス (プロジェクトに書いたまま) */
+    int      nstatics;
 } IrProgram;
 
 /* レジスタで渡す引数の数 (System V / システムコール規約。7 個目からはスタック) */
@@ -134,6 +140,12 @@ typedef struct IrProgram {
  * 問題が 1 つも無ければ 0、あれば -1 (prog は途中まで作られているので ir_free すること)。
  */
 int  ir_build(const Project *p, IrProgram *prog, DiagList *diags);
+/* 動的リンクする関数を足す (同じ名前があれば足さない)。番号を返す */
+int  ir_add_import(IrProgram *prog, const char *symbol, const char *library);
+/* ライブラリの名前がスタティックライブラリ (.a) なら 1 */
+int  ir_is_static_lib(const char *library);
+/* ライブラリで外に見せる名前に使えるなら 1 (空白・制御文字なし、空でない) */
+int  ir_symbol_ok(const char *name);
 void ir_free(IrProgram *prog);
 
 #endif

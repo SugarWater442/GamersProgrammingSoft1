@@ -42,7 +42,13 @@
 #define DG_BAD_POINTER      28  /* 16 ビット: アドレスに使えないレジスタ (arg = レジスタ名) */
 #define DG_FRAME_BITS       29  /* 16/32 ビットのルーチンでスタックフレームが要る (arg = ルーチン名) */
 #define DG_BOOT_TOO_BIG     30  /* ブートセクタに入りきらない (arg = バイト数) */
-#define DG__COUNT           31
+#define DG_BAD_EXPORT       31  /* ライブラリで外に見せる名前に使えない (arg = 名前) */
+#define DG_DUP_EXPORT       32  /* 外に見せる名前が重なっている (arg = 名前) */
+#define DG_LIB_OPEN         33  /* ライブラリを読めない (arg = パス) */
+#define DG_LIB_FORMAT       34  /* このソフトで作ったライブラリではない・壊れている (arg = パス) */
+#define DG_UNDEF_SYMBOL     35  /* どのライブラリにも無い記号 (arg = 名前) */
+#define DG_DUP_SYMBOL       36  /* 2 つのライブラリに同じ記号 (arg = 名前) */
+#define DG__COUNT           37
 
 typedef struct Diag {
     int   code;        /* DG_* */

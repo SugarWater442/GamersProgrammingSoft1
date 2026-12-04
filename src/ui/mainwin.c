@@ -386,7 +386,7 @@ static void fill_list(MainWin *w)
         StrBuf note;
 
         sb_init(&note);
-        if (is_entry) sb_puts(&note, tr("list.entry"));
+        if (is_entry && (p->mode == MODE_OS || p->output == OUT_EXEC)) sb_puts(&note, tr("list.entry"));
         if (r->scope == SCOPE_FILE) {
             if (note.len) sb_puts(&note, " ");
             sb_puts(&note, scope_text(SCOPE_FILE));
@@ -563,10 +563,12 @@ static void refresh_title(MainWin *w)
 
     gtk_widget_set_sensitive(w->btn_undo, w->undo.n > 0);
     gtk_widget_set_sensitive(w->btn_redo, w->redo.n > 0);
-    gtk_widget_set_sensitive(w->btn_run, w->project->mode == MODE_APP && !w->out_running);
+    gtk_widget_set_sensitive(w->btn_run, w->project->mode == MODE_APP
+                             && w->project->output == OUT_EXEC && !w->out_running);
     gtk_widget_set_sensitive(w->btn_build, !w->out_running);
-    gtk_widget_set_tooltip_text(w->btn_run, w->project->mode == MODE_APP
-                                ? tr("btn.run_tip") : tr("btn.run_os_tip"));
+    gtk_widget_set_tooltip_text(w->btn_run, w->project->mode != MODE_APP ? tr("btn.run_os_tip")
+                                : w->project->output != OUT_EXEC ? tr("btn.run_lib_tip")
+                                : tr("btn.run_tip"));
 }
 
 static void refresh_static_texts(MainWin *w)

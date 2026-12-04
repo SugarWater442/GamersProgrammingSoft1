@@ -26,6 +26,12 @@
 #define MODE_APP   0   /* OS内のソフト用 */
 #define MODE_OS    1   /* OS開発用 */
 
+/* 出力の種類 (OS内のソフト用のとき) */
+#define OUT_EXEC     0   /* 実行ファイル */
+#define OUT_STATIC   1   /* スタティックライブラリ (.a) */
+#define OUT_SHARED   2   /* 共有ライブラリ (.so) */
+#define OUT_BOTH     3   /* .a と .so の両方 */
+
 /* ターゲットCPU */
 #define TARGET_X86_64  0
 #define TARGET_ARM64   1   /* 将来 (設計のみ) */
@@ -131,6 +137,7 @@ typedef struct Project {
     char  *next_id;       /* 次に割り当てる識別ID */
     char  *entry_id;      /* プログラムの始まりのルーチン (NULL なら最初のルーチン) */
     int    boot;          /* OS開発用: ブートセクタにする (510 バイトまで埋めて 55 AA を付ける) */
+    int    output;        /* OS内のソフト用: OUT_* (OS開発用ではいつも .bin) */
 
     Module     **modules;  int nmodules;  int cap_modules;
     StructDef  **structs;  int nstructs;  int cap_structs;

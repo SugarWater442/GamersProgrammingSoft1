@@ -9,6 +9,7 @@
  *            「命令 + 定数」(読み・実行) と「データ + bss」(読み書き) の 2 つ。
  *            外部ルーチン (共有ライブラリの関数) を使うときは、動的リンクの情報
  *            (INTERP・DYNAMIC・関数名の表・GOT への書き込み指示) も自前で書く。
+ *   .so   … 共有ライブラリ (shared = 1)。番地 0 から始まり、外に見せる記号を dynsym に書く。
  *   .bin  … 生のバイナリ。ORG の番地から命令、定数、データ、bss (0 で埋める) の順。
  *
  * ゲーマー式普通のプログラミングソフト1号 (Gamer's Programming Soft 1)
@@ -26,7 +27,8 @@
  * file が NULL なら置き場所を決めるだけ (一覧を作るとき)。
  * 成功 0、相対アドレスが届かないとき -1。
  */
-int image_elf64(MCode *mc, long long base[SEC__COUNT], StrBuf *file);
+int image_elf64(MCode *mc, long long base[SEC__COUNT], StrBuf *file, int shared,
+                const char *soname);
 int image_flat(MCode *mc, long long base[SEC__COUNT], StrBuf *file);
 /* image_flat で置き場所を決めたあとの、.bin の中身の大きさ (ブートセクタの印は含まない) */
 long long image_flat_size(const MCode *mc, const long long base[SEC__COUNT]);

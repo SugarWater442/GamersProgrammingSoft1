@@ -24,26 +24,83 @@
 #include "../ir/ir.h"
 #include "../backend/x86_64/x86_64.h"
 #include "image.h"
+#include "elflib.h"
 #include "output.h"
 
 void build_result_free(BuildResult *r)
 {
     free(r->listing);
     free(r->out_path);
+    free(r->out_path2);
     memset(r, 0, sizeof(*r));
 }
 
+static void split_path(const char *path, StrBuf *dir, StrBuf *base);
+
+/* 出力されるファイルの組み立て (generate に渡す) */
+typedef struct GenOut {
+    StrBuf     *file;      /* 実行ファイル / .bin / .so / (OUT_STATIC なら .a) */
+    StrBuf     *file2;     /* OUT_BOTH のときの .a */
+    const char *soname;    /* .so の名前 */
+} GenOut;
+
+/*
+ * 静的リンクするライブラリ (.a) を読む。パスはプロジェクトファイルのフォルダからの相対。
+ * project_path が無ければ (保存前の一覧づくり) 読まずに 0 を返し、*linked を 0 にする。
+ */
+static int load_statics(const IrProgram *prog, const char *project_path, LibSet *ls,
+                        int *linked, DiagList *dl)
+{
+    StrBuf dir;
+    StrBuf name;
+    StrBuf path;
+    int i;
+    int rc = 0;
+
+    *linked = 0;
+    if (prog->nstatics == 0) return 0;
+    if (project_path == NULL) return 0;
+    sb_init(&dir);
+    sb_init(&name);
+    sb_init(&path);
+    split_path(project_path, &dir, &name);
+    for (i = 0; i < prog->nstatics; i++) {
+        sb_clear(&path);
+        if (prog->statics[i][0] == '/') sb_puts(&path, prog->statics[i]);
+        else sb_printf(&path, "%s/%s", dir.buf, prog->statics[i]);
+        if (libset_load(ls, path.buf, prog->statics[i], dl) != 0) rc = -1;
+    }
+    sb_free(&dir);
+    sb_free(&name);
+    sb_free(&path);
+    *linked = 1;
+    return rc;
+}
+
 /* 中間表現を作り、機械語にして、置き場所を決める。成功 0 */
-static int generate(const Project *p, MCode *mc, long long base[SEC__COUNT],
-                    StrBuf *file, DiagList *dl)
+static int generate(const Project *p, const char *project_path, MCode *mc,
+                    long long base[SEC__COUNT], const GenOut *go, DiagList *dl)
 {
     IrProgram prog;
+    LibSet *ls;
+    int linked = 0;
     int rc;
+    int i;
+    StrBuf obj;
 
     mcode_init(mc);
     memset(base, 0, sizeof(long long) * SEC__COUNT);
+    ls = libset_new();
     rc = ir_build(p, &prog, dl);
+    if (rc == 0) rc = load_statics(&prog, project_path, ls, &linked, dl);
     if (rc == 0) {
+        /* ライブラリが共有ライブラリの関数を使うなら、こちらでも借りる (libc の exit のため) */
+        for (i = 0; i < libset_nimports(ls); i++) {
+            const char *sym;
+            const char *lib;
+            libset_import(ls, i, &sym, &lib);
+            if (sym != NULL && lib != NULL) ir_add_import(&prog, sym, lib);
+        }
         if (p->target == TARGET_X86_64) {
             rc = x86_64_generate(&prog, mc, dl);
         } else {
@@ -51,6 +108,8 @@ static int generate(const Project *p, MCode *mc, long long base[SEC__COUNT],
             rc = -1;
         }
     }
+    if (rc == 0 && linked)
+        rc = libset_link(ls, mc, prog.output != OUT_STATIC, dl) == 0 ? 0 : -3;
     if (rc == 0) {
         if (p->mode == MODE_OS) {
             rc = image_flat(mc, base, NULL);
@@ -59,16 +118,34 @@ static int generate(const Project *p, MCode *mc, long long base[SEC__COUNT],
                 snprintf(n, sizeof(n), "%lld", image_flat_size(mc, base));
                 diag_add(dl, DG_BOOT_TOO_BIG, NULL, -1, n);
                 rc = -2;
-            } else if (rc == 0 && file != NULL) {
-                rc = image_flat(mc, base, file);
+            } else if (rc == 0 && go != NULL) {
+                rc = image_flat(mc, base, go->file);
             }
+        } else if (prog.output == OUT_EXEC) {
+            rc = image_elf64(mc, base, go ? go->file : NULL, 0, NULL);
         } else {
-            rc = image_elf64(mc, base, file);
+            /* ライブラリ: .a は番地を決めずに書く (先に作る) */
+            if (go != NULL && (prog.output == OUT_STATIC || prog.output == OUT_BOTH)) {
+                sb_init(&obj);
+                if (elfobj_write(mc, &obj) != 0) rc = -1;
+                else archive_write(mc, &obj, prog.output == OUT_BOTH ? go->file2 : go->file);
+                sb_free(&obj);
+            }
+            if (rc == 0 && prog.output != OUT_STATIC)
+                rc = image_elf64(mc, base, (go && prog.output != OUT_STATIC) ? go->file : NULL,
+                                 1, go ? go->soname : NULL);
+            /* .a だけのときの一覧は、各セクションの中の位置で見せる */
         }
         if (rc == -1) diag_add(dl, DG_TOO_FAR, NULL, -1, NULL);
     }
+    libset_free(ls);
     ir_free(&prog);
     return rc;
+}
+
+static int output_kind(const Project *p)
+{
+    return p->mode == MODE_APP ? p->output : OUT_EXEC;
 }
 
 static void listing_header(const Project *p, const MCode *mc, const long long base[SEC__COUNT],
@@ -82,6 +159,12 @@ static void listing_header(const Project *p, const MCode *mc, const long long ba
     if (p->mode == MODE_OS)
         sb_printf(out, "; format:  raw binary (.bin), org 0x%llx%s\n", (unsigned long long)mc->org,
                   mc->boot ? ", boot sector (512 bytes, ends with 55 AA)" : "");
+    else if (output_kind(p) == OUT_STATIC)
+        sb_puts(out, "; format:  static library (.a), addresses are offsets in each section\n");
+    else if (output_kind(p) == OUT_SHARED)
+        sb_puts(out, "; format:  shared library (.so), loaded at any address\n");
+    else if (output_kind(p) == OUT_BOTH)
+        sb_puts(out, "; format:  static library (.a) and shared library (.so); addresses are for the .so\n");
     else
         sb_printf(out, "; format:  ELF64 (Linux), entry 0x%llx\n",
                   (unsigned long long)(base[SEC_TEXT] + mc->entry));
@@ -90,16 +173,19 @@ static void listing_header(const Project *p, const MCode *mc, const long long ba
             if (strcmp(mc->imports[j].library, mc->imports[i].library) == 0) break;
         if (j == i) sb_printf(out, "; library: %s (dynamic link)\n", mc->imports[i].library);
     }
+    for (i = 0; i < mc->nexports; i++)
+        sb_printf(out, "; export:  %s (%s)\n", mc->exports[i].name,
+                  mc->exports[i].is_func ? "routine" : "data");
     sb_puts(out, "; address   bytes                           instruction\n\n");
 }
 
-int generate_listing(const Project *p, StrBuf *out, DiagList *dl)
+int generate_listing(const Project *p, const char *project_path, StrBuf *out, DiagList *dl)
 {
     MCode mc;
     long long base[SEC__COUNT];
     int rc;
 
-    rc = generate(p, &mc, base, NULL, dl);
+    rc = generate(p, project_path, &mc, base, NULL, dl);
     listing_header(p, &mc, base, out);
     mcode_listing(&mc, base, out);
     mcode_free(&mc);
@@ -277,16 +363,30 @@ static void split_path(const char *path, StrBuf *dir, StrBuf *base)
     if (base->len == 0) sb_puts(base, "program");
 }
 
+static int write_out(const char *path, const StrBuf *f, int exec, DiagList *dl)
+{
+    if (write_file(path, f->buf ? f->buf : "", f->len, exec) != 0) {
+        diag_add(dl, DG_IO, NULL, -1, path);
+        return -1;
+    }
+    return 0;
+}
+
 int build_project(const Project *p, const char *project_path,
                   const char *out_dir, BuildResult *res, DiagList *dl)
 {
     MCode mc;
     long long base[SEC__COUNT];
     StrBuf file;
+    StrBuf file2;
     StrBuf dir;
     StrBuf name;
     StrBuf out_path;
+    StrBuf out_path2;
+    StrBuf soname;
     StrBuf listing;
+    GenOut go;
+    int kind;
     int rc;
 
     memset(res, 0, sizeof(*res));
@@ -294,18 +394,7 @@ int build_project(const Project *p, const char *project_path,
         diag_add(dl, DG_NEED_SAVE, NULL, -1, NULL);
         return -1;
     }
-
-    sb_init(&file);
-    rc = generate(p, &mc, base, &file, dl);
-    sb_init(&listing);
-    listing_header(p, &mc, base, &listing);
-    mcode_listing(&mc, base, &listing);
-    res->listing = listing.buf;
-    mcode_free(&mc);
-    if (rc != 0) {
-        sb_free(&file);
-        return -1;
-    }
+    kind = output_kind(p);
 
     sb_init(&dir);
     sb_init(&name);
@@ -316,23 +405,52 @@ int build_project(const Project *p, const char *project_path,
     } else {
         sb_puts(&dir, "/out");
     }
-    make_dirs(dir.buf);
-
     sb_init(&out_path);
+    sb_init(&out_path2);
+    sb_init(&soname);
+    sb_printf(&soname, "lib%s.so", name.buf);
     if (p->mode == MODE_OS) sb_printf(&out_path, "%s/%s.bin", dir.buf, name.buf);
+    else if (kind == OUT_STATIC) sb_printf(&out_path, "%s/lib%s.a", dir.buf, name.buf);
+    else if (kind == OUT_SHARED || kind == OUT_BOTH) sb_printf(&out_path, "%s/%s", dir.buf, soname.buf);
     else sb_printf(&out_path, "%s/%s", dir.buf, name.buf);
+    if (kind == OUT_BOTH) sb_printf(&out_path2, "%s/lib%s.a", dir.buf, name.buf);
 
-    if (write_file(out_path.buf, file.buf ? file.buf : "", file.len, p->mode != MODE_OS) != 0) {
-        diag_add(dl, DG_IO, NULL, -1, out_path.buf);
-        rc = -1;
+    sb_init(&file);
+    sb_init(&file2);
+    go.file = &file;
+    go.file2 = &file2;
+    go.soname = soname.buf;
+    rc = generate(p, project_path, &mc, base, &go, dl);
+    sb_init(&listing);
+    listing_header(p, &mc, base, &listing);
+    mcode_listing(&mc, base, &listing);
+    res->listing = listing.buf;
+    mcode_free(&mc);
+
+    if (rc == 0) {
+        make_dirs(dir.buf);
+        rc = write_out(out_path.buf, &file, p->mode != MODE_OS && kind == OUT_EXEC, dl);
+        if (rc == 0) {
+            res->out_path = xstrdup(out_path.buf);
+            res->out_size = (long)file.len;
+        }
+        if (rc == 0 && kind == OUT_BOTH) {
+            rc = write_out(out_path2.buf, &file2, 0, dl);
+            if (rc == 0) {
+                res->out_path2 = xstrdup(out_path2.buf);
+                res->out_size2 = (long)file2.len;
+            }
+        }
     } else {
-        res->out_path = xstrdup(out_path.buf);
-        res->out_size = (long)file.len;
+        rc = -1;
     }
 
     sb_free(&file);
+    sb_free(&file2);
     sb_free(&dir);
     sb_free(&name);
     sb_free(&out_path);
+    sb_free(&out_path2);
+    sb_free(&soname);
     return rc;
 }

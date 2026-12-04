@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     if (want_list) {
         StrBuf sb;
         sb_init(&sb);
-        rc = generate_listing(p, &sb, &dl);
+        rc = generate_listing(p, path, &sb, &dl);
         if (rc == 0) fputs(sb.buf, stdout);
         sb_free(&sb);
     } else {
@@ -77,7 +77,11 @@ int main(int argc, char **argv)
         rc = build_project(p, path, NULL, &res, &dl);
         if (rc == 0) {
             printf("built: %s (%ld bytes)\n", res.out_path, res.out_size);
-            if (want_run && p->mode == MODE_APP) {
+            if (res.out_path2 != NULL)
+                printf("built: %s (%ld bytes)\n", res.out_path2, res.out_size2);
+            if (want_run && p->mode == MODE_APP && p->output != OUT_EXEC)
+                printf("(a library cannot be run by itself)\n");
+            else if (want_run && p->mode == MODE_APP) {
                 StrBuf out;
                 char *rargv[2];
                 int code;
