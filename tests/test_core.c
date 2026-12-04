@@ -648,6 +648,27 @@ static void test_search(void)
     project_free(s.p);
 }
 
+/* 文字列の初期値を 1 行の入力欄で扱うための \n などの変換 */
+static void test_escape(void)
+{
+    StrBuf sb;
+    char *s;
+
+    sb_init(&sb);
+    sb_put_escaped(&sb, "a\tb\\c\n");
+    CHECK_STR(sb.buf, "a\\tb\\\\c\\n");
+    s = str_unescape(sb.buf);
+    CHECK_STR(s, "a\tb\\c\n");
+    free(s);
+    s = str_unescape("%d\\x\\");
+    CHECK_STR(s, "%d\\x\\");
+    free(s);
+    s = str_unescape("");
+    CHECK_STR(s, "");
+    free(s);
+    sb_free(&sb);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_srcdir = argv[1];
@@ -660,6 +681,7 @@ int main(int argc, char **argv)
     test_edit();
     test_search();
     test_sample_file();
+    test_escape();
 
     printf("\n%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

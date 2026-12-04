@@ -119,7 +119,7 @@ panel.extern_title = 外部ルーチン
 panel.dims_hint = 配列にするときは要素数 (例: 20,30)
 panel.uses_hint = 例: rbx,r12
 panel.file_hint = ファイルは、データやルーチンをまとめるグループです。ファイルのスコープはこの単位です。
-panel.struct_hint = 構造体の編集画面は、この後の段階で作ります。
+panel.struct_hint = 構造体は、データの型として使える「いくつかの値の組」です。メンバーは上から順に、それぞれの境界にそろえて並びます (右の +数字 が先頭からの位置)。構造体のデータは「アドレス」命令で場所をレジスタに入れ、その位置を足して読み書きします。
 panel.hint_editor = 行をクリックすると編集、行と行の間をクリックすると新しい行を入れられます。
 
 props.dims = 配列の要素数
@@ -431,3 +431,14 @@ output.shared = 共有ライブラリ (.so)
 output.both = .a と .so の両方
 btn.run_lib_tip = ライブラリはそれだけでは動かせません (使う側のプロジェクトで動かします)
 panel.project_hint_lib = ライブラリ: スコープが「グローバル」のルーチン (.a ではデータも) が、外から使える記号になります。記号の名前はルーチン・データの名前です (C 言語から呼ぶなら英数字にします)。.a は out/lib名前.a、.so は out/lib名前.so にできます。使う側では「外部ルーチン」を登録し、ライブラリ欄に .a の場所 (例: out/libmathlib.a) か .so の名前 (例: libmathlib.so) を書きます。
+
+# ---- 段階8: 構造体の編集 ----
+add.struct = 構造体を登録
+default.struct = 新しい構造体
+default.member = メンバー%d
+panel.members = メンバー
+panel.add_member = ＋ メンバーを足す
+panel.member_up = 1 つ上へ
+panel.member_remove = このメンバーを消す
+panel.dims_short = 要素数
+panel.member_offset = 構造体の先頭からの位置 (バイト)

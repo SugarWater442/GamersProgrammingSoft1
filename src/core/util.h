@@ -47,6 +47,12 @@ void sb_printf(StrBuf *sb, const char *fmt, ...);
 /* UTF-8 として正しいバイト列なら 1 */
 int utf8_is_valid(const char *s);
 
+/* 改行・タブ・\ を \n \t \\ の形にして sb に足す (1 行の入力欄で見せるため) */
+void sb_put_escaped(StrBuf *sb, const char *s);
+
+/* \n \t \r \\ をもとの文字に戻した新しい文字列 (ほかの \ はそのまま残す) */
+char *str_unescape(const char *s);
+
 /* エラーメッセージ用: buf が NULL でなければ書式付きで書き込む */
 void set_err(char *buf, int bufsize, const char *fmt, ...);
 

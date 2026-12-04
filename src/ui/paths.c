@@ -63,6 +63,7 @@ const char *paths_datadir(void)
             *slash = '\0';                       /* 実行ファイルのフォルダ */
             if (try_dir(exe, "data")) return g_datadir;
             if (try_dir(exe, "../data")) return g_datadir;
+            if (try_dir(exe, "../share/gps1")) return g_datadir;   /* make install のあと */
         }
     }
     if (try_dir(".", "data")) return g_datadir;

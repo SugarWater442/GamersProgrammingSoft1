@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Gamer's Programming Soft 1
+Name[ja]=ゲーマー式普通のプログラミングソフト1号
+Comment=Visual programming with program chips; makes machine code directly
+Comment[ja]=プログラムチップを並べて機械語を直接作るビジュアルプログラミング
+Exec=gps1 %f
+Icon=gps1
+Terminal=false
+Categories=Development;IDE;
+MimeType=application/x-gps1-project;

@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gamer's Programming Soft 1 — Manual</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="layout">
+<nav class="toc">
+  <div class="title">Gamer's Programming Soft 1</div>
+  <div class="lang">English · <a href="../ja/index.html">日本語</a></div>
+  <ol>
+    <li><a href="#intro">Introduction</a></li>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#window">The window</a></li>
+    <li><a href="#projects">Projects and modes</a></li>
+    <li><a href="#items">Items, names and IDs</a></li>
+    <li><a href="#data">Data</a></li>
+    <li><a href="#structs">Structs</a></li>
+    <li><a href="#editor">Editing routines</a></li>
+    <li><a href="#operands">Operands</a></li>
+    <li><a href="#chips">Program chips (all instructions)</a></li>
+    <li><a href="#flow">Compare and jump</a></li>
+    <li><a href="#calls">Routines and calls</a></li>
+    <li><a href="#externs">External routines (libc etc.)</a></li>
+    <li><a href="#build">Building and running</a></li>
+    <li><a href="#output">The output window</a></li>
+    <li><a href="#cli">gps1-build (command line)</a></li>
+    <li><a href="#codegen">Code generation notes</a></li>
+    <li><a href="#osdev">OS development and boot sectors</a></li>
+    <li><a href="#libs">Making and using libraries</a></li>
+    <li><a href="#keys">Keyboard shortcuts</a></li>
+    <li><a href="#settings">Language and settings</a></li>
+    <li><a href="#fileformat">The project file (.gps1)</a></li>
+    <li><a href="#samples">Samples</a></li>
+    <li><a href="#license">License</a></li>
+  </ol>
+</nav>
+
+<main>
+<h1>Gamer's Programming Soft 1</h1>
+<p class="lead">A visual programming tool that turns program chips straight into machine code.</p>
+
+<!-- ============================================================ -->
+<h2 id="intro">1. Introduction</h2>
+<p>
+Gamer's Programming Soft 1 is a programming tool where you do not type source code.
+A program is a list of <b>program chips</b>: one chip is one instruction, such as
+"copy", "add", "compare" or "call a routine". You choose each instruction from a palette,
+and you choose the data, labels and routines it works on from lists.
+</p>
+<p>
+The way of thinking is close to BASIC or assembly language: values are copied into variables,
+calculated, compared, and the program jumps to labels. Because every chip maps to a few
+machine instructions, you can always see what the computer actually does.
+</p>
+<ul>
+  <li>The machine code is generated directly from the chips. No assembler, linker or compiler is used.
+      ELF executables, <code>.a</code> / <code>.so</code> libraries and raw <code>.bin</code> files are written by
+      this program itself.</li>
+  <li>Two modes: <b>Applications on an OS</b> (Linux programs that use system calls and shared libraries such
+      as libc) and <b>OS development</b> (16 / 32 / 64-bit code, boot sectors, interrupts, I/O ports).</li>
+  <li>Target CPU: Intel64 (x86-64). The program itself runs on Linux, or on Windows through WSL2.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="start">2. Getting started</h2>
+<p>
+How to download, build and install is in <code>README.md</code> at the top of the source folder.
+In short (in a Linux or WSL2 Ubuntu terminal):
+</p>
+<pre><code>sudo apt install build-essential pkg-config libgtk-4-dev git
+make
+make run</code></pre>
+<p>Your first program:</p>
+<ol>
+  <li>Start the program with a sample: <code>./build/gps1 samples/hello.gps1</code></li>
+  <li>Press <b>Run</b> at the top (or <kbd>F5</kbd>).</li>
+  <li>The output window opens and shows <code>Hello, World!</code> and the exit code.</li>
+</ol>
+<figure>
+  <img src="../images/en_run.png" alt="The output window after running hello">
+  <figcaption>The output window after <b>Run</b>. Here the libc sample printed 1! to 10!.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="window">3. The window</h2>
+<figure>
+  <img src="../images/en_main.png" alt="Main window">
+  <figcaption>The main window: the project list on the left, the routine editor on the right, and the
+  panel for the selected line below it.</figcaption>
+</figure>
+<table>
+  <tr><th>Part</th><th>What it does</th></tr>
+  <tr><td>Toolbar</td><td><b>New</b> (choose the mode), <b>Open</b>, <b>Save</b>, <b>Save as</b> (the arrow icon),
+    <b>Undo</b> / <b>Redo</b>, <b>Build</b>, <b>Run</b>, <b>Output</b> and the language menu.</td></tr>
+  <tr><td>Project list (left)</td><td>Routines, data, structs, external routines and files of the project.
+    Each row shows the scope and the ID. The <b>+</b> button registers a new item.
+    Click an item to edit it in the panel. Click a routine to open it in the editor.</td></tr>
+  <tr><td>Routine editor (top right)</td><td>The program chips of the open routine, one per line, with line numbers.</td></tr>
+  <tr><td>Panel (bottom right)</td><td>Edits whatever is selected: a line, a gap between lines, a data item, a routine,
+    a struct, an external routine, a file, or (when nothing is selected) the project settings.</td></tr>
+  <tr><td>Status bar</td><td>The mode, the target CPU and the project file.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="projects">4. Projects and modes</h2>
+<p>A project is saved as one <code>.gps1</code> text file. <b>New</b> asks for the mode:</p>
+<table>
+  <tr><th>Mode</th><th>For</th><th>Output</th></tr>
+  <tr><td>Applications on an OS</td><td>Linux programs. System calls, libc and other shared libraries can be used.</td>
+      <td>An ELF64 executable, a static library (<code>.a</code>), a shared library (<code>.so</code>) or both libraries</td></tr>
+  <tr><td>OS development</td><td>Boot sectors, kernels and other code that runs without an OS. Close to an assembler.</td>
+      <td>A raw binary (<code>.bin</code>), optionally a 512-byte boot sector</td></tr>
+</table>
+<p>
+When nothing is selected (press <kbd>Esc</kbd>, or click an empty place in the list) the panel shows the
+<b>project settings</b>: the project name, the mode, the output kind (applications) or "Boot sector" (OS development).
+</p>
+<figure>
+  <img src="../images/en_library.png" alt="Project settings">
+  <figcaption>Project settings of the <code>mathlib</code> sample, which makes both a <code>.a</code> and a <code>.so</code>.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="items">5. Items, names and IDs</h2>
+<p>
+Routines, data, structs, external routines and files are all <b>registered</b> with the <b>+</b> button at the
+top of the project list. Each item gets:
+</p>
+<ul>
+  <li>A <b>name</b>. Any text is fine, including spaces and Japanese. Names are only for people: two items may even
+      have the same name.</li>
+  <li>An <b>ID</b>, such as <code>0000a</code>. It is made of <code>0-9 a-z</code>, is unique inside the project,
+      never changes, and is never reused after the item is deleted. Program chips refer to items by ID, so renaming
+      an item never breaks a program.</li>
+</ul>
+<h3>Scope</h3>
+<table>
+  <tr><th>Scope</th><th>Who can use it</th></tr>
+  <tr><td>Global</td><td>Every routine in the project. In a library, global routines (and data in a <code>.a</code>) are exported.</td></tr>
+  <tr><td>File</td><td>Routines that belong to the same file. A "file" is just a group you make yourself with
+      <b>+ → Create a file</b>; items can be moved between files at any time.</td></tr>
+  <tr><td>Routine</td><td>Only one routine. These are its local variables, arguments and return value.</td></tr>
+</table>
+<p>Using data outside its scope is marked with ⚠ on the line.</p>
+
+<!-- ============================================================ -->
+<h2 id="data">6. Data</h2>
+<p>Register data with <b>+ → Register data</b>. The panel has these fields:</p>
+<table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td>Kind</td><td><b>Variable</b> (can be changed), <b>Constant</b> (read-only), <b>String</b> (text) or
+      <b>Bytes</b> (raw bytes).</td></tr>
+  <tr><td>Type</td><td><code>s8 s16 s32 s64</code> (signed), <code>u8 u16 u32 u64</code> (unsigned), or a struct.</td></tr>
+  <tr><td>Array size</td><td>Empty for a single value. <code>10</code> for an array of 10, <code>4,2</code> for a 4 × 2 array,
+      and so on (any number of dimensions).</td></tr>
+  <tr><td>Scope / File / Routine</td><td>See <a href="#items">scope</a>.</td></tr>
+  <tr><td>Role</td><td>For routine data: <b>Local variable</b>, <b>Argument</b> or <b>Return value</b>.</td></tr>
+  <tr><td>Initial value</td><td>A number such as <code>100</code>, <code>-3</code>, <code>0x1F</code> for variables and constants;
+      the text for strings (write <code>\n</code> for a new line, <code>\t</code> for a tab and <code>\\</code> for a backslash);
+      numbers separated by spaces or commas for bytes (<code>0x55 0xAA</code>).</td></tr>
+</table>
+<p>
+Data without an initial value starts as 0. A string or byte data without an array size is exactly as long as its
+initial value. With an array size, the rest is filled with 0, which is how you make a C-style string that ends with 0.
+</p>
+<p class="note">
+Arrays, structs, strings and bytes cannot be used directly in calculations. Load their address into a register with
+<b>Get address</b> and read or write single values with <b>Load indirect</b> / <b>Store indirect</b>.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="structs">7. Structs</h2>
+<p>
+A struct is a group of values that can be used as the type of data. Register one with <b>+ → Add struct</b>.
+</p>
+<figure>
+  <img src="../images/en_struct.png" alt="Struct editor">
+  <figcaption>The struct editor. Each member has a name, a type, an array size and its offset.</figcaption>
+</figure>
+<ul>
+  <li><b>+ Add member</b> adds a member. <b>↑</b> moves it up, <b>×</b> removes it.</li>
+  <li>A member's type can be a number type or another struct. A struct cannot contain itself.</li>
+  <li>Members are laid out from the top. Each member is aligned to its own size, and the <b>+number</b> on the right is
+      its offset from the start of the struct. The size of the whole struct is shown above.</li>
+  <li>To read a member: <b>Get address</b> of the data into a register, <b>Add</b> the offset, then <b>Load indirect</b>.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="editor">8. Editing routines</h2>
+<p>Click a routine in the list to open it in the editor.</p>
+<ul>
+  <li><b>Click a line</b> to select it. The panel shows its instruction and operands, which you can change.</li>
+  <li><b>Click the gap between two lines</b> (it lights up when you point at it) to insert a new line there.
+      The panel shows the instruction palette. Type in the search box (for example "add") to narrow it down.</li>
+  <li><b>Drag a line</b> and drop it on a gap to move it.</li>
+  <li><kbd>Shift</kbd>+click selects several lines. Copy, cut, paste and delete work on the selection.</li>
+  <li>Lines with a problem (a missing operand, data out of scope, a size mismatch, ...) show ⚠. Point at it to see why.</li>
+  <li>Everything can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</li>
+</ul>
+<figure>
+  <img src="../images/en_palette.png" alt="Instruction palette">
+  <figcaption>After clicking a gap, the palette shows the instructions you can insert.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="operands">9. Operands</h2>
+<p>Each operand box is a list with incremental search. Type part of a name: names that start with it come first,
+then names that contain it. You can also type directly:</p>
+<table>
+  <tr><th>Kind</th><th>Examples</th></tr>
+  <tr><td>Data</td><td>pick from the list (shown with its ID)</td></tr>
+  <tr><td>Number</td><td><code>10</code>, <code>-3</code>, <code>0x1F</code></td></tr>
+  <tr><td>Register</td><td><code>rax</code> … <code>r15</code>, <code>eax</code>, <code>ax</code>, <code>al</code>, <code>ah</code>, <code>r8d</code>, <code>r8w</code>, <code>r8b</code>,
+      segment registers <code>cs ds es fs gs ss</code>, control registers <code>cr0 cr2 cr3 cr4</code></td></tr>
+  <tr><td>Label</td><td>a label in the same routine</td></tr>
+  <tr><td>Routine / external routine</td><td>for the call instructions</td></tr>
+</table>
+<p>The two operands of an instruction must have the same size (for example <code>u32</code> data with <code>eax</code>).
+Use <b>Sign extend</b> or <b>Zero extend</b> to move a value into a bigger place.</p>
+
+<!-- ============================================================ -->
+<h2 id="chips">10. Program chips (all instructions)</h2>
+<p>
+"A" is the first operand and "B" the second. "dest" means data or a register; "value" means data, a number or a
+register. <span class="tag app">app</span> instructions exist only in application mode, and
+<span class="tag os">OS</span> instructions only in OS development mode. All others can be used in both.
+</p>
+
+<h3>Basics</h3>
+<table>
+  <tr><th>Instruction</th><th>Shown as</th><th>Operands</th><th>What it does</th></tr>
+  <tr><td>Comment</td><td><code>// text</code></td><td>text</td><td>A note. Makes no code.</td></tr>
+  <tr><td>Label</td><td><code>◆ name</code></td><td>name</td><td>A place to jump to.</td></tr>
+  <tr><td>Copy</td><td><code>A = B</code></td><td>dest, value</td><td>Copies B into A.</td></tr>
+  <tr><td>Exchange</td><td><code>swap A and B</code></td><td>dest, dest</td><td>Swaps the two values.</td></tr>
+  <tr><td>No operation</td><td><code>no operation</code></td><td>—</td><td>Does nothing (one <code>nop</code> byte).</td></tr>
+</table>
+
+<h3>Arithmetic</h3>
+<table>
+  <tr><th>Instruction</th><th>Shown as</th><th>Operands</th><th>What it does</th></tr>
+  <tr><td>Add</td><td><code>A += B</code></td><td>dest, value</td><td>Addition.</td></tr>
+  <tr><td>Subtract</td><td><code>A -= B</code></td><td>dest, value</td><td>Subtraction.</td></tr>
+  <tr><td>Multiply (signed / unsigned)</td><td><code>A *= B</code></td><td>dest, value</td><td>Multiplication.</td></tr>
+  <tr><td>Divide (signed / unsigned)</td><td><code>A /= B</code></td><td>dest, value</td><td>Division (the result is rounded toward 0).</td></tr>
+  <tr><td>Remainder (signed / unsigned)</td><td><code>A %= B</code></td><td>dest, value</td><td>The remainder of A ÷ B.</td></tr>
+  <tr><td>Negate</td><td><code>A = -A</code></td><td>dest</td><td>Changes the sign.</td></tr>
+  <tr><td>Sign extend</td><td><code>A = sign extend (B)</code></td><td>dest, data or register</td><td>Copies a smaller signed value into a bigger place.</td></tr>
+  <tr><td>Zero extend</td><td><code>A = zero extend (B)</code></td><td>dest, data or register</td><td>Copies a smaller unsigned value into a bigger place.</td></tr>
+</table>
+
+<h3>Bits</h3>
+<table>
+  <tr><th>Instruction</th><th>Shown as</th><th>Operands</th><th>What it does</th></tr>
+  <tr><td>AND / OR / XOR</td><td><code>A &amp;= B</code>, <code>A |= B</code>, <code>A ^= B</code></td><td>dest, value</td><td>Bitwise operations.</td></tr>
+  <tr><td>NOT</td><td><code>A = ~A</code></td><td>dest</td><td>Inverts every bit.</td></tr>
+  <tr><td>Shift left / right</td><td><code>A &lt;&lt;= B</code>, <code>A &gt;&gt;= B</code></td><td>dest, value</td><td>Shifts; empty bits become 0.</td></tr>
+  <tr><td>Arithmetic shift right</td><td><code>A &gt;&gt;= B (arithmetic)</code></td><td>dest, value</td><td>Shifts right keeping the sign (divides a signed value by a power of 2).</td></tr>
+  <tr><td>Rotate left / right</td><td><code>rotate A left by B</code></td><td>dest, value</td><td>Bits pushed out come back on the other side.</td></tr>
+  <tr><td>Bit test</td><td><code>test bit B of A</code></td><td>dest, value</td><td>Checks one bit (see <a href="#flow">compare and jump</a>).</td></tr>
+  <tr><td>Bit set / Bit clear</td><td><code>set bit B of A</code></td><td>dest, value</td><td>Makes one bit 1 / 0.</td></tr>
+</table>
+
+<h3>Memory</h3>
+<table>
+  <tr><th>Instruction</th><th>Shown as</th><th>Operands</th><th>What it does</th></tr>
+  <tr><td>Get address</td><td><code>A = address of B</code></td><td>dest (64-bit), data</td><td>Puts the address of data B into A.</td></tr>
+  <tr><td>Load indirect</td><td><code>A = [B]</code></td><td>dest, address in data or register</td><td>Reads from the address in B. The size is A's size.</td></tr>
+  <tr><td>Store indirect</td><td><code>[A] = B</code></td><td>address in data or register, value</td><td>Writes B to the address in A. The size is B's size (8 bytes for a plain number).</td></tr>
+  <tr><td>Push / Pop</td><td><code>push A</code>, <code>pop A</code></td><td>value / dest</td><td>Puts a value on the stack / takes it back.</td></tr>
+</table>
+
+<h3>Flow</h3>
+<table>
+  <tr><th>Instruction</th><th>Shown as</th><th>Operands</th><th>What it does</th></tr>
+  <tr><td>Compare</td><td><code>compare A with B</code></td><td>value, value</td><td>Compares, for the next conditional jump.</td></tr>
+  <tr><td>Conditional jump</td><td><code>if &lt;condition&gt;, jump to A</code></td><td>label + condition</td><td>Jumps if the condition holds.</td></tr>
+  <tr><td>Jump</td><td><code>jump to A</code></td><td>label, data or register</td><td>Always jumps.</td></tr>
+  <tr><td>Call</td><td><code>call A</code></td><td>label, data or register</td><td>A plain machine <code>call</code> (you manage arguments yourself).</td></tr>
+  <tr><td>Return</td><td><code>return</code></td><td>—</td><td>Returns from the routine.</td></tr>
+  <tr><td>Call routine</td><td><code>call: R(args) → result</code></td><td>routine, arguments, result</td><td>Calls a routine of this project (see <a href="#calls">calls</a>).</td></tr>
+  <tr><td>Call external routine <span class="tag app">app</span></td><td><code>call external: …</code></td><td>external routine, arguments, result</td><td>Calls a function in a library (see <a href="#externs">external routines</a>).</td></tr>
+  <tr><td>System call <span class="tag app">app</span></td><td><code>system call: N</code></td><td>number or data</td><td>Puts N in <code>rax</code> and runs <code>syscall</code>. Put the arguments in <code>rdi rsi rdx r10 r8 r9</code> first.</td></tr>
+</table>
+
+<h3>OS development</h3>
+<table>
+  <tr><th>Instruction</th><th>Shown as</th><th>Operands</th><th>What it does</th></tr>
+  <tr><td>Embed bytes</td><td><code>embed bytes: …</code></td><td>text such as <code>0x55 0xAA</code></td><td>Puts the bytes into the code as they are.</td></tr>
+  <tr><td>Origin (ORG) <span class="tag os">OS</span></td><td><code>origin: N</code></td><td>number</td><td>The address where the binary will be loaded (for example <code>0x7C00</code> for a boot sector).</td></tr>
+  <tr><td>Align (ALIGN)</td><td><code>align: N</code></td><td>number</td><td>Fills with bytes until the address is a multiple of N.</td></tr>
+  <tr><td>Interrupt (INT) <span class="tag os">OS</span></td><td><code>interrupt: N</code></td><td>number</td><td>Software interrupt, for example BIOS <code>int 0x10</code>.</td></tr>
+  <tr><td>CLI / STI <span class="tag os">OS</span></td><td><code>disable interrupts</code></td><td>—</td><td>Disables / enables interrupts.</td></tr>
+  <tr><td>Halt (HLT) <span class="tag os">OS</span></td><td><code>halt</code></td><td>—</td><td>Stops the CPU until the next interrupt.</td></tr>
+  <tr><td>Port input (IN) <span class="tag os">OS</span></td><td><code>A = input from port B</code></td><td>register (<code>al ax eax</code>), number or <code>dx</code></td><td>Reads from an I/O port.</td></tr>
+  <tr><td>Port output (OUT) <span class="tag os">OS</span></td><td><code>output B to port A</code></td><td>number or <code>dx</code>, register</td><td>Writes to an I/O port.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="flow">11. Compare and jump</h2>
+<p>A loop or an "if" is made of a <b>Compare</b>, a <b>Conditional jump</b> and a <b>Label</b>:</p>
+<pre><code>i = 0
+◆ loop
+i += 1
+compare i with 10
+if less (signed), jump to loop</code></pre>
+<p>The conditions:</p>
+<table>
+  <tr><th>Condition</th><th>Jumps when (after "compare A with B")</th></tr>
+  <tr><td>equal / not equal</td><td>A = B / A ≠ B</td></tr>
+  <tr><td>less / less or equal (signed)</td><td>A &lt; B / A ≤ B, treating values as signed (<code>s8</code>…<code>s64</code>)</td></tr>
+  <tr><td>greater / greater or equal (signed)</td><td>A &gt; B / A ≥ B, signed</td></tr>
+  <tr><td>less / less or equal (unsigned)</td><td>A &lt; B / A ≤ B, treating values as unsigned (<code>u8</code>…<code>u64</code>)</td></tr>
+  <tr><td>greater / greater or equal (unsigned)</td><td>A &gt; B / A ≥ B, unsigned</td></tr>
+</table>
+<p>After a <b>Bit test</b>, "less (unsigned)" jumps when the bit is 1 and "greater or equal (unsigned)" jumps when it is 0.</p>
+
+<!-- ============================================================ -->
+<h2 id="calls">12. Routines and calls</h2>
+<p>Register a routine with <b>+ → Register a routine</b>. Its panel has:</p>
+<table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td>Calling convention</td><td><b>None</b> (no arguments, no return value), <b>LinuxAPI (System V ABI)</b>,
+      <b>LinuxAPI (system call)</b>, <b>Original</b> (you manage everything yourself; mainly for OS development) or
+      <b>Unknown</b>.</td></tr>
+  <tr><td>Saved registers</td><td>Registers to keep, such as <code>rbx,r12</code>. They are pushed on entry and popped on return
+      (like <code>Uses</code> in some assemblers).</td></tr>
+  <tr><td>Start</td><td>The program starts from this routine (shown as ▶start in the list). If no routine is marked, the first one is used.</td></tr>
+  <tr><td>Code size</td><td>16, 32 or 64-bit (OS development only; applications are always 64-bit).</td></tr>
+</table>
+<h3>Arguments and return value</h3>
+<p>
+A routine's arguments and return value are its own data: register data with scope <b>Routine</b> and set its
+<b>Role</b> to <b>Argument</b> or <b>Return value</b>. Arguments are in the order they were registered.
+Routines with arguments or a return value must use the System V or system call convention.
+</p>
+<p>
+On a <b>Call routine</b> line, the panel lists the arguments: use <b>+ Add argument</b> to add one and <b>×</b> to remove it.
+The callee's parameter name and type are shown next to each. <b>Store result in</b> chooses where the return value goes.
+Arguments can be data, numbers or registers. Arrays, structs and strings are passed by address.
+</p>
+<h3>Where routine data lives</h3>
+<ul>
+  <li>With System V or system call, routine data (locals, arguments, return value) lives on the stack and is new on every
+      call, and its initial value is written each time. <b>Recursion works</b> (see the <code>libc</code> sample).</li>
+  <li>With None / Original, routine data lives at a fixed place in memory.</li>
+</ul>
+<p>If the start routine has a return value, it becomes the program's exit code.</p>
+
+<!-- ============================================================ -->
+<h2 id="externs">13. External routines (libc etc.)</h2>
+<p>
+<b>+ → Add external routine</b> registers a function in a library, for example <code>printf</code> in <code>libc.so.6</code>.
+</p>
+<table>
+  <tr><th>Field</th><th>Example</th></tr>
+  <tr><td>Symbol</td><td><code>printf</code> (the function's real name)</td></tr>
+  <tr><td>Library</td><td><code>libc.so.6</code>; or a <code>.a</code> made by this program, written relative to the project file (<code>out/libmathlib.a</code>)</td></tr>
+  <tr><td>Calling convention</td><td>System V</td></tr>
+  <tr><td>Return value</td><td><code>s32</code>, or none</td></tr>
+  <tr><td>Arguments</td><td>name and type of each fixed argument</td></tr>
+  <tr><td>Variadic</td><td>on for functions like <code>printf</code></td></tr>
+</table>
+<p>
+For a shared library, this program writes the dynamic link information (interpreter, dynamic section, GOT) into the
+executable itself, and Linux loads the library when the program starts. A program that uses shared libraries ends
+through libc's <code>exit</code>, so text printed with <code>printf</code> is always written out.
+</p>
+<p class="note">A string passed to C must end with 0: make the string data's array size at least one more than its length
+(for example 6 or more for <code>Hello</code>).</p>
+
+<!-- ============================================================ -->
+<h2 id="build">14. Building and running</h2>
+<ul>
+  <li><b>Build</b> (<kbd>F7</kbd>) saves the project if needed and makes the output file.</li>
+  <li><b>Run</b> (<kbd>F5</kbd>) builds and then runs the program, and shows what it printed and its exit code.
+      A program that does not finish in 10 seconds is stopped. OS development programs and libraries cannot be run
+      here.</li>
+  <li>Files are made in <code>out/</code> next to the project file:</li>
+</ul>
+<table>
+  <tr><th>Project</th><th>File</th></tr>
+  <tr><td>Application, executable</td><td><code>out/NAME</code> (ELF64; run it with <code>./out/NAME</code>)</td></tr>
+  <tr><td>Application, static library</td><td><code>out/libNAME.a</code></td></tr>
+  <tr><td>Application, shared library</td><td><code>out/libNAME.so</code></td></tr>
+  <tr><td>OS development</td><td><code>out/NAME.bin</code></td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="output">15. The output window</h2>
+<p><b>Output</b> opens a window with two tabs:</p>
+<ul>
+  <li><b>Result</b>: the build result, the problem list (click a problem to go to its line), and the program's output
+      after <b>Run</b>.</li>
+  <li><b>Machine code</b>: every generated instruction with its address, bytes and a readable form, with the program
+      chips shown as comments in between. This listing is for reading; it is not fed to any assembler.</li>
+</ul>
+<figure>
+  <img src="../images/en_output.png" alt="Machine code listing">
+  <figcaption>The machine code tab for the <code>libc</code> sample.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="cli">16. gps1-build (command line)</h2>
+<pre><code>gps1-build FILE.gps1           build into out/
+gps1-build --run FILE.gps1     build, then run (executables only)
+gps1-build --list FILE.gps1    print the machine code listing</code></pre>
+<p>Problems are printed as <code>error: …</code> and the exit status is 1.</p>
+
+<!-- ============================================================ -->
+<h2 id="codegen">17. Code generation notes</h2>
+<ul>
+  <li><code>r10</code> and <code>r11</code> are used as scratch registers in 64-bit code, so their values do not survive between lines.</li>
+  <li>Multiply, divide and remainder use <code>rax</code> and <code>rdx</code>. Shifts and rotates by data or a register use <code>rcx</code>.</li>
+  <li>Data in memory cannot be used on both sides of one instruction when no scratch register is available
+      (16 / 32-bit code); load one side into a register first. ⚠ tells you.</li>
+  <li>Storing a plain number with <b>Store indirect</b> writes 8 bytes. To write one byte, use a small register such as <code>al</code>.</li>
+  <li>System V arguments: <code>rdi rsi rdx rcx r8 r9</code>, then the stack (<code>r10</code> instead of <code>rcx</code> for the system call convention).
+      The return value is in <code>rax</code>. <code>al</code> is set to 0 before calling a variadic function.</li>
+  <li>The stack is aligned to 16 bytes before calling an external routine.</li>
+  <li>Every routine ends with an implicit <code>ret</code>.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="osdev">18. OS development and boot sectors</h2>
+<figure>
+  <img src="../images/en_os.png" alt="OS development mode">
+  <figcaption>The <code>boot</code> sample: a 16-bit routine that starts at <code>0x7C00</code>.</figcaption>
+</figure>
+<ul>
+  <li>Each routine has a <b>Code size</b>: 16-bit (real mode, boot sectors), 32-bit (protected mode) or 64-bit (long mode).
+      New routines in OS development mode are 16-bit.</li>
+  <li>16 / 32-bit code uses <code>ax</code>, <code>eax</code> and so on; <code>rax</code>, <code>r8</code>…<code>r15</code>, <code>spl</code> etc. do not exist there.</li>
+  <li>In 16-bit code, the address for Load / Store indirect must be in <code>bx</code>, <code>si</code>, <code>di</code> or <code>bp</code>.</li>
+  <li>Control registers (<code>cr0</code> …) go with 32-bit general registers.</li>
+  <li>16 / 32-bit routines must use the Original convention: their data is not on the stack.</li>
+  <li><b>Boot sector</b> in the project settings fills the output up to 510 bytes and adds <code>55 AA</code> (512 bytes in total).
+      More than 510 bytes of code is an error.</li>
+  <li>The <code>.bin</code> starts at the ORG address and contains the code, constants, data and zero-filled data, in that order.</li>
+</ul>
+<h3>Running a boot sector with QEMU</h3>
+<pre><code>sudo apt install qemu-system-x86
+gps1-build samples/boot.gps1
+qemu-system-i386 -drive format=raw,file=samples/out/boot.bin</code></pre>
+<figure>
+  <img src="../images/qemu_boot.png" alt="QEMU running the boot sector" style="max-width:540px">
+  <figcaption>The boot sample printing its message from the BIOS.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="libs">19. Making and using libraries</h2>
+<h3>Making a library</h3>
+<ol>
+  <li>In an application project, choose <b>Output</b> in the project settings: <b>Static library (.a)</b>,
+      <b>Shared library (.so)</b> or <b>Both .a and .so</b>.</li>
+  <li>Routines with <b>Global</b> scope become symbols other programs can use (in a <code>.a</code>, global data too).
+      The symbol name is the item's name, so use names without spaces, and ASCII names if C code will call them.</li>
+  <li><b>Build</b> makes <code>out/libNAME.a</code> and/or <code>out/libNAME.so</code>. A library needs no start routine.</li>
+</ol>
+<p>Both files are in the standard Linux format, so C programs can use them too (<code>gcc main.c out/libmathlib.a</code>).</p>
+<h3>Using a library</h3>
+<p>Register an external routine for each function you need:</p>
+<ul>
+  <li><code>.a</code>: write its path relative to the project file as the library, such as <code>out/libmathlib.a</code>.
+      Its code is copied into the program when building. Only <code>.a</code> files made by this program can be used.</li>
+  <li><code>.so</code>: write its name, such as <code>libmathlib.so</code>. It is loaded when the program starts, from the
+      executable's folder or the usual system folders.</li>
+</ul>
+<p>Try it with the samples:</p>
+<pre><code>gps1-build samples/mathlib.gps1
+gps1-build --run samples/usemath_a.gps1
+gps1-build --run samples/usemath_so.gps1</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="keys">20. Keyboard shortcuts</h2>
+<table>
+  <tr><th>Key</th><th>Action</th></tr>
+  <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Move the selected line (with <kbd>Shift</kbd>: extend the selection)</td></tr>
+  <tr><td><kbd>Insert</kbd></td><td>Select the gap before the selected line (to insert a new line)</td></tr>
+  <tr><td><kbd>Delete</kbd></td><td>Delete the selected lines</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Copy / cut / paste lines</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Redo</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td>Save / save as</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open</td></tr>
+  <tr><td><kbd>F7</kbd> or <kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Build</td></tr>
+  <tr><td><kbd>F5</kbd></td><td>Build and run</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Clear the selection (shows the project settings)</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="settings">21. Language and settings</h2>
+<p>
+The language menu at the top right switches between English and Japanese at once. The choice is saved in
+<code>~/.config/gps1/settings.ini</code>. Before you choose, the program starts in Japanese if the system language
+is Japanese and in English otherwise.
+</p>
+<p>The colors, spacing and corner sizes are in <code>data/theme/green.css</code> (or <code>share/gps1/theme/</code> after installing).</p>
+
+<!-- ============================================================ -->
+<h2 id="fileformat">22. The project file (.gps1)</h2>
+<p>
+A project file is UTF-8 text with one item per line, so it works well with Git. It is saved to a temporary file first
+and then renamed, so a failure never destroys the old file.
+</p>
+<pre><code>GPS1 format=1
+project name="hello" mode=app target=x86_64 next_id=00003 entry=00002
+module id=00000 name="Main"
+data id=00001 name="greeting" module=00000 scope=global kind=string type=u8 dims=14 init="Hello, World!\n"
+routine id=00002 name="Main" module=00000 scope=global conv=none
+  chip op=copy a="reg:rdi" b="imm:1"
+  chip op=addr a="reg:rsi" b="data:00001"
+  chip op=copy a="reg:rdx" b="imm:14"
+  chip op=syscall a="imm:1"
+  chip op=ret
+endroutine</code></pre>
+<table>
+  <tr><th>Line</th><th>Contents</th></tr>
+  <tr><td><code>GPS1 format=1</code></td><td>The format version. Lines starting with <code>#</code> are comments.</td></tr>
+  <tr><td><code>project</code></td><td><code>name</code>, <code>mode=app|os</code>, <code>target</code>, <code>next_id</code> (the ID counter), <code>entry</code>,
+      <code>output=static|shared|both</code>, <code>boot=1</code></td></tr>
+  <tr><td><code>module</code></td><td>A file (group)</td></tr>
+  <tr><td><code>data</code></td><td><code>kind=var|const|string|bytes</code>, <code>type=u8…s64|struct:ID</code>, <code>dims=4,2</code>,
+      <code>scope=global|file|routine</code>, <code>routine=</code>, <code>role=local|param|return</code>, <code>init=</code></td></tr>
+  <tr><td><code>struct</code> … <code>member</code> … <code>endstruct</code></td><td>A struct and its members</td></tr>
+  <tr><td><code>routine</code> … <code>chip</code> … <code>endroutine</code></td><td>A routine (<code>conv=none|sysv|syscall|original</code>, <code>bits=16|32</code>, <code>uses=</code>) and its program chips</td></tr>
+  <tr><td><code>extern</code> … <code>param</code> … <code>endextern</code></td><td>An external routine</td></tr>
+</table>
+<p>Operands are written as <code>data:ID</code>, <code>imm:NUMBER</code>, <code>reg:NAME</code>, <code>label:ID</code>,
+<code>routine:ID</code>, <code>extern:ID</code> or <code>text:TEXT</code>.</p>
+
+<!-- ============================================================ -->
+<h2 id="samples">23. Samples</h2>
+<table>
+  <tr><th>File</th><th>What it shows</th></tr>
+  <tr><td><code>samples/hello.gps1</code></td><td>Hello World with the <code>write</code> system call</td></tr>
+  <tr><td><code>samples/libc.gps1</code></td><td>A recursive Factorial routine, and <code>printf</code> from libc</td></tr>
+  <tr><td><code>samples/sample.gps1</code></td><td>Structs, multi-dimensional arrays and scopes</td></tr>
+  <tr><td><code>samples/boot.gps1</code></td><td>A 16-bit boot sector</td></tr>
+  <tr><td><code>samples/mathlib.gps1</code></td><td>A library made as both <code>.a</code> and <code>.so</code></td></tr>
+  <tr><td><code>samples/usemath_a.gps1</code></td><td>Uses <code>libmathlib.a</code></td></tr>
+  <tr><td><code>samples/usemath_so.gps1</code></td><td>Uses <code>libmathlib.so</code></td></tr>
+</table>
+<p><code>samples/ja/</code> has the same samples with Japanese names and comments.</p>
+
+<!-- ============================================================ -->
+<h2 id="license">24. License</h2>
+<p>MIT License. Copyright (c) 2026 Mark Tween. See the <code>LICENSE</code> file.</p>
+
+<footer>Gamer's Programming Soft 1 — Manual (English)</footer>
+</main>
+</div>
+</body>
+</html>

@@ -1145,6 +1145,39 @@ static void test_libs(void)
     if (p != NULL) { p->output = OUT_STATIC; CHECK(build_diag(p) == 0); project_free(p); }
 }
 
+/* サンプルが全部 (英語版・日本語版とも) 機械語にできるか */
+static void test_samples(void)
+{
+    static const char *const names[] = {
+        "hello", "sample", "libc", "boot", "mathlib", "usemath_a", "usemath_so", NULL
+    };
+    static const char *const dirs[] = { "samples", "samples/ja", NULL };
+    char path[512];
+    char err[256];
+    Project *p;
+    StrBuf sb;
+    DiagList dl;
+    int i;
+    int k;
+
+    printf("samples\n");
+    for (k = 0; dirs[k] != NULL; k++) {
+        for (i = 0; names[i] != NULL; i++) {
+            snprintf(path, sizeof(path), "%s/%s/%s.gps1", g_srcdir, dirs[k], names[i]);
+            p = project_load(path, err, sizeof(err));
+            CHECK(p != NULL);
+            if (p == NULL) { printf("  %s: %s\n", path, err); continue; }
+            sb_init(&sb);
+            diag_init(&dl);
+            CHECK(generate_listing(p, NULL, &sb, &dl) == 0);
+            if (dl.n) { printf("  %s\n", path); print_diags(&dl); }
+            sb_free(&sb);
+            diag_free(&dl);
+            project_free(p);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) g_srcdir = argv[1];
@@ -1162,6 +1195,7 @@ int main(int argc, char **argv)
     test_call_diags();
     test_narrow();
     test_libs();
+    test_samples();
 
     printf("\n%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

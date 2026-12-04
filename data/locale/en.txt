@@ -119,7 +119,7 @@ panel.extern_title = External routine
 panel.dims_hint = For an array, the element counts (e.g. 20,30)
 panel.uses_hint = e.g. rbx,r12
 panel.file_hint = A file groups data and routines. The "file" scope means this group.
-panel.struct_hint = The struct editor comes in a later stage.
+panel.struct_hint = A struct is a group of values that can be used as the type of data. Members are laid out from the top, each aligned to its own size (the +number on the right is its offset). To use struct data, load its address with the "address" instruction and add the offset.
 panel.hint_editor = Click a line to edit it, or click between lines to insert a new one.
 
 props.dims = Array size
@@ -426,3 +426,14 @@ output.shared = Shared library (.so)
 output.both = Both .a and .so
 btn.run_lib_tip = A library cannot run by itself (run it from a project that uses it)
 panel.project_hint_lib = Library: routines with global scope (and, in a .a, data too) become symbols other programs can use. The symbol name is the routine or data name (use ASCII letters if C code will call it). The .a goes to out/libNAME.a and the .so to out/libNAME.so. To use one, register an external routine and write the .a path (e.g. out/libmathlib.a) or the .so name (e.g. libmathlib.so) as its library.
+
+# ---- Stage 8: struct editor ----
+add.struct = Add struct
+default.struct = New struct
+default.member = member%d
+panel.members = Members
+panel.add_member = + Add member
+panel.member_up = Move up
+panel.member_remove = Remove this member
+panel.dims_short = count
+panel.member_offset = Offset from the start of the struct (bytes)

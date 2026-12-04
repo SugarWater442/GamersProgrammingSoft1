@@ -1,14 +1,14 @@
 # Gamer's Programming Soft 1 project file
-# ブートセクタの例 (OS開発用、16 ビットのコード)
-#   電源を入れると BIOS が 0x7C00 番地に読み込んで実行する 512 バイトのプログラム。
-#   BIOS の画面出力 (int 0x10、ah = 0x0E) で 1 文字ずつ文字を出し、止まる。
-#   動かし方: qemu-system-i386 -drive format=raw,file=samples/out/boot.bin
+# A boot sector (OS development, 16-bit code)
+#   A 512-byte program that the BIOS loads at 0x7C00 and runs when the PC starts.
+#   It prints a message one character at a time with the BIOS (int 0x10, ah = 0x0E), then stops.
+#   Run it with: qemu-system-i386 -drive format=raw,file=samples/out/boot.bin
 GPS1 format=1
 project name="boot" mode=os target=x86_64 next_id=00010 entry=00001 boot=1
-module id=00000 name="メイン"
-routine id=00001 name="はじまり" module=00000 scope=global conv=original bits=16
+module id=00000 name="Main"
+routine id=00001 name="Start" module=00000 scope=global conv=original bits=16
   chip op=org a="imm:31744"
-  chip op=comment a="text:セグメントを 0 にそろえ、スタックを 0x7C00 の下に置く"
+  chip op=comment a="text:Set the segments to 0 and put the stack below 0x7C00"
   chip op=cli
   chip op=copy a="reg:ax" b="imm:0"
   chip op=copy a="reg:ds" b="reg:ax"
@@ -17,7 +17,7 @@ routine id=00001 name="はじまり" module=00000 scope=global conv=original bit
   chip op=copy a="reg:sp" b="imm:31744"
   chip op=sti
   chip op=addr a="reg:si" b="data:00002"
-  chip op=label a="label:00003" b="text:次の文字"
+  chip op=label a="label:00003" b="text:next char"
   chip op=load_ind a="reg:al" b="reg:si"
   chip op=cmp a="reg:al" b="imm:0"
   chip op=jcc cond=eq a="label:00004"
@@ -26,8 +26,8 @@ routine id=00001 name="はじまり" module=00000 scope=global conv=original bit
   chip op=int a="imm:16"
   chip op=add a="reg:si" b="imm:1"
   chip op=jmp a="label:00003"
-  chip op=label a="label:00004" b="text:おわり"
+  chip op=label a="label:00004" b="text:done"
   chip op=hlt
   chip op=jmp a="label:00004"
 endroutine
-data id=00002 name="あいさつ" module=00000 scope=global kind=string type=u8 dims=40 init="Hello from the boot sector!"
+data id=00002 name="message" module=00000 scope=global kind=string type=u8 dims=40 init="Hello from the boot sector!"

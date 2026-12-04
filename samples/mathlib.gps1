@@ -1,38 +1,38 @@
 # Gamer's Programming Soft 1 project file
-# ライブラリの例 (.a と .so の両方を作る)
-#   スコープが「グローバル」のルーチン・データが、ライブラリの外から使える記号になる。
-#   C 言語などからも呼べるように、外に見せる名前は英数字にしている。
-#   ビルドすると out/libmathlib.a と out/libmathlib.so ができる。
-#   使う例: usemath_a.gps1 (.a を取り込む)、usemath_so.gps1 (.so を実行時に読み込む)
+# A library (makes both a .a and a .so)
+#   Routines and data with global scope become symbols other programs can use.
+#   The exported names are ASCII so that C code can call them too.
+#   Building makes out/libmathlib.a and out/libmathlib.so.
+#   Used by: usemath_a.gps1 (links the .a in), usemath_so.gps1 (loads the .so at run time)
 GPS1 format=1
 project name="mathlib" mode=app target=x86_64 next_id=00030 output=both
-module id=00000 name="計算"
+module id=00000 name="Math"
 extern id=00001 name="printf" module=00000 symbol="printf" library="libc.so.6" conv=sysv variadic=1 ret=s32
-  param name="書式" type=u64
+  param name="format" type=u64
 endextern
 routine id=00002 name="square" module=00000 scope=global conv=sysv
-  chip op=comment a="text:答え = x × x"
+  chip op=comment a="text:result = x * x"
   chip op=copy a="data:00011" b="data:00010"
   chip op=mul_u a="data:00011" b="data:00010"
   chip op=ret
 endroutine
 routine id=00003 name="add" module=00000 scope=global conv=sysv
-  chip op=comment a="text:答え = a + b"
+  chip op=comment a="text:sum = a + b"
   chip op=copy a="data:00014" b="data:00012"
   chip op=add a="data:00014" b="data:00013"
   chip op=ret
 endroutine
 routine id=00004 name="show" module=00000 scope=global conv=sysv
-  chip op=comment a="text:値を printf で出し、呼ばれた回数を 1 増やす"
+  chip op=comment a="text:Print the value with printf and count the calls"
   chip op=add a="data:00017" b="imm:1"
   chip op=call_extern a="extern:00001" arg1="data:00016" arg2="data:00015"
   chip op=ret
 endroutine
 data id=00010 name="x" module=00000 scope=routine routine=00002 role=param kind=var type=u64
-data id=00011 name="答え" module=00000 scope=routine routine=00002 role=return kind=var type=u64
+data id=00011 name="result" module=00000 scope=routine routine=00002 role=return kind=var type=u64
 data id=00012 name="a" module=00000 scope=routine routine=00003 role=param kind=var type=u64
 data id=00013 name="b" module=00000 scope=routine routine=00003 role=param kind=var type=u64
-data id=00014 name="和" module=00000 scope=routine routine=00003 role=return kind=var type=u64
-data id=00015 name="値" module=00000 scope=routine routine=00004 role=param kind=var type=u64
-data id=00016 name="書式" module=00000 scope=file kind=string type=u8 dims=16 init="value = %lu\n"
+data id=00014 name="sum" module=00000 scope=routine routine=00003 role=return kind=var type=u64
+data id=00015 name="value" module=00000 scope=routine routine=00004 role=param kind=var type=u64
+data id=00016 name="format" module=00000 scope=file kind=string type=u8 dims=16 init="value = %lu\n"
 data id=00017 name="show_count" module=00000 scope=global kind=var type=u64

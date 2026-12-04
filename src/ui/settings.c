@@ -36,10 +36,10 @@ const char *settings_language(void)
     g_key_file_free(kf);
     if (lang[0] != '\0') return lang;
 
-    /* 設定が無ければ LANG を見る。英語の環境なら英語、それ以外は日本語 */
+    /* 決めていなければ英語。日本語の環境 (LANG=ja...) なら日本語 */
     env = getenv("LANG");
-    if (env != NULL && strncmp(env, "en", 2) == 0) return "en";
-    return "ja";
+    if (env != NULL && strncmp(env, "ja", 2) == 0) return "ja";
+    return "en";
 }
 
 void settings_set_language(const char *lang)

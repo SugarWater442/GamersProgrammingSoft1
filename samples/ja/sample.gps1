@@ -1,0 +1,45 @@
+# Gamer's Programming Soft 1 project file
+# サンプル: 構造体・多次元配列・スコープの例
+GPS1 format=1
+project name="サンプル" mode=app target=x86_64 next_id=0000d
+module id=00000 name="メイン"
+module id=00001 name="マップ処理"
+struct id=00002 name="座標" module=00000 scope=global
+  member name="x" type=s32
+  member name="y" type=s32
+endstruct
+struct id=00003 name="キャラ" module=00000 scope=global
+  member name="種類" type=u8
+  member name="位置" type=struct:00002
+  member name="軌跡" type=struct:00002 dims=4,2
+  member name="HP" type=u16
+endstruct
+routine id=00004 name="メイン" module=00000 scope=global conv=sysv
+  chip op=comment a="text:スコアを 10 回 5 ずつ増やす"
+  chip op=copy a="data:00009" b="imm:0"
+  chip op=label a="label:0000b" b="text:ループ"
+  chip op=add a="data:00006" b="imm:5"
+  chip op=add a="data:00009" b="imm:1"
+  chip op=cmp a="data:00009" b="imm:10"
+  chip op=jcc cond=lt_s a="label:0000b"
+  chip op=call_routine a="routine:00005"
+  chip op=ret
+endroutine
+routine id=00005 name="マップを消す" module=00001 scope=global conv=none
+  chip op=comment a="text:ファイル内だけで見えるデータ (20x30 の配列) を 0 で埋める"
+  chip op=addr a="reg:rdi" b="data:00008"
+  chip op=copy a="reg:rcx" b="imm:600"
+  chip op=copy a="reg:al" b="imm:0"
+  chip op=label a="label:0000c" b="text:消すループ"
+  chip op=store_ind a="reg:rdi" b="reg:al"
+  chip op=add a="reg:rdi" b="imm:1"
+  chip op=sub a="reg:rcx" b="imm:1"
+  chip op=cmp a="reg:rcx" b="imm:0"
+  chip op=jcc cond=ne a="label:0000c"
+  chip op=ret
+endroutine
+data id=00006 name="スコア" module=00000 scope=global kind=var type=u32 init="0"
+data id=00007 name="敵" module=00000 scope=global kind=var type=struct:00003 dims=8
+data id=00008 name="マップ" module=00001 scope=file kind=var type=u8 dims=20,30
+data id=00009 name="i" module=00000 scope=routine routine=00004 role=local kind=var type=s32
+data id=0000a name="あいさつ" module=00000 scope=global kind=string type=u8 dims=14 init="Hello, World!\n"

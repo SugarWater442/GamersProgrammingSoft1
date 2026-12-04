@@ -1,15 +1,15 @@
 # Gamer's Programming Soft 1 project file
-# libc の printf を呼ぶ例 (外部ルーチン呼び出し)
-#   「階乗」ルーチン (System V ABI) を 1 から 10 まで呼び、結果を printf で出す。
-#   ELF には動的リンクの情報を自前で書くので、実行すると libc.so.6 が読み込まれる。
+# Calling printf in libc (external routine call)
+#   Calls the "Factorial" routine (System V ABI) for 1 to 10 and prints the results with printf.
+#   The dynamic link information is written by this software, so libc.so.6 is loaded at run time.
 GPS1 format=1
 project name="libc" mode=app target=x86_64 next_id=00020 entry=00003
-module id=00000 name="メイン"
+module id=00000 name="Main"
 extern id=00001 name="printf" module=00000 symbol="printf" library="libc.so.6" conv=sysv variadic=1 ret=s32
-  param name="書式" type=u64
+  param name="format" type=u64
 endextern
-routine id=00002 name="階乗" module=00000 scope=global conv=sysv
-  chip op=comment a="text:n! = n × (n-1)!   (n が 1 以下なら 1)"
+routine id=00002 name="Factorial" module=00000 scope=global conv=sysv
+  chip op=comment a="text:n! = n x (n-1)!   (1 if n is 1 or less)"
   chip op=copy a="data:00011" b="imm:1"
   chip op=cmp a="data:00010" b="imm:1"
   chip op=jcc cond=le_u a="label:00013"
@@ -17,12 +17,12 @@ routine id=00002 name="階乗" module=00000 scope=global conv=sysv
   chip op=sub a="data:00012" b="imm:1"
   chip op=call_routine a="routine:00002" b="data:00011" arg1="data:00012"
   chip op=mul_u a="data:00011" b="data:00010"
-  chip op=label a="label:00013" b="text:おわり"
+  chip op=label a="label:00013" b="text:done"
   chip op=ret
 endroutine
-routine id=00003 name="メイン" module=00000 scope=global conv=none
+routine id=00003 name="Main" module=00000 scope=global conv=none
   chip op=copy a="data:00015" b="imm:1"
-  chip op=label a="label:00017" b="text:くりかえし"
+  chip op=label a="label:00017" b="text:repeat"
   chip op=call_routine a="routine:00002" b="data:00016" arg1="data:00015"
   chip op=call_extern a="extern:00001" arg1="data:00014" arg2="data:00015" arg3="data:00016"
   chip op=add a="data:00015" b="imm:1"
@@ -31,8 +31,8 @@ routine id=00003 name="メイン" module=00000 scope=global conv=none
   chip op=ret
 endroutine
 data id=00010 name="n" module=00000 scope=routine routine=00002 role=param kind=var type=u64
-data id=00011 name="答え" module=00000 scope=routine routine=00002 role=return kind=var type=u64
+data id=00011 name="result" module=00000 scope=routine routine=00002 role=return kind=var type=u64
 data id=00012 name="n-1" module=00000 scope=routine routine=00002 role=local kind=var type=u64
-data id=00014 name="書式" module=00000 scope=global kind=string type=u8 dims=16 init="%d! = %lu\n"
+data id=00014 name="format" module=00000 scope=global kind=string type=u8 dims=16 init="%d! = %lu\n"
 data id=00015 name="i" module=00000 scope=routine routine=00003 role=local kind=var type=s32
-data id=00016 name="結果" module=00000 scope=routine routine=00003 role=local kind=var type=u64
+data id=00016 name="value" module=00000 scope=routine routine=00003 role=local kind=var type=u64

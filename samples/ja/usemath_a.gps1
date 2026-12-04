@@ -1,0 +1,24 @@
+# Gamer's Programming Soft 1 project file
+# .a (スタティックライブラリ) を取り込む例。先に mathlib.gps1 をビルドしておく。
+#   7 の 2 乗を出し、それに 1 を足して出す (value = 49、value = 50)。
+GPS1 format=1
+project name="usemath_a" mode=app target=x86_64 next_id=00030 entry=00005
+module id=00000 name="メイン"
+extern id=00001 name="square" module=00000 symbol="square" library="out/libmathlib.a" conv=sysv ret=u64
+  param name="x" type=u64
+endextern
+extern id=00002 name="add" module=00000 symbol="add" library="out/libmathlib.a" conv=sysv ret=u64
+  param name="a" type=u64
+  param name="b" type=u64
+endextern
+extern id=00003 name="show" module=00000 symbol="show" library="out/libmathlib.a" conv=sysv
+  param name="値" type=u64
+endextern
+routine id=00005 name="メイン" module=00000 scope=global conv=none
+  chip op=call_extern a="extern:00001" b="data:00010" arg1="imm:7"
+  chip op=call_extern a="extern:00003" arg1="data:00010"
+  chip op=call_extern a="extern:00002" b="data:00010" arg1="data:00010" arg2="imm:1"
+  chip op=call_extern a="extern:00003" arg1="data:00010"
+  chip op=ret
+endroutine
+data id=00010 name="v" module=00000 scope=global kind=var type=u64

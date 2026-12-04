@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gamer's Programming Soft 1 — build programs from chips, straight to machine code</title>
+<meta name="description" content="A free visual programming tool for Linux. Line up program chips and get real x86-64 machine code: ELF programs, libraries and boot sectors, with no assembler or linker.">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <img class="logo" src="images/icon.svg" alt="" width="72" height="72">
+    <h1>Gamer's Programming Soft 1</h1>
+    <p class="tagline">Line up program chips. Get real machine code.</p>
+    <p class="sub">A free visual programming tool for Linux, for people who want to see what the computer
+      actually does: from Hello World to libc calls, shared libraries and boot sectors.</p>
+    <p class="buttons">
+      <a class="btn primary" href="https://github.com/SugarWater442/GamersProgrammingSoft1">Get it on GitHub</a>
+      <a class="btn" href="#how">See how it works</a>
+    </p>
+  </div>
+</header>
+
+<main>
+
+<section class="wrap shot-big">
+  <img src="images/en_main.png" alt="The routine editor of Gamer's Programming Soft 1, showing a recursive Factorial routine" width="1180" height="780">
+</section>
+
+<section class="wrap intro">
+  <h2>No source code. No magic.</h2>
+  <p>
+    In Gamer's Programming Soft 1 a program is a list of <b>program chips</b>. One chip is one instruction:
+    <i>copy</i>, <i>add</i>, <i>compare</i>, <i>jump</i>, <i>call a routine</i>. You pick the instruction from a
+    palette and pick your variables, labels and routines from lists. It feels like BASIC and assembly had a
+    friendly child.
+  </p>
+  <p>
+    Press <b>Run</b> and the chips become x86-64 machine code. Not through a compiler, an assembler or a linker:
+    the program encodes every instruction itself and writes the ELF file byte by byte. Then it shows you the
+    whole listing, so nothing is hidden.
+  </p>
+</section>
+
+<section class="wrap features">
+  <div class="card">
+    <h3>Chips, not text</h3>
+    <p>Click between two lines to insert an instruction, drag lines to move them, pick operands with incremental
+      search. Lines with problems get a ⚠ that tells you why. Unlimited undo.</p>
+  </div>
+  <div class="card">
+    <h3>Straight to machine code</h3>
+    <p>Its own x86-64 encoder, its own ELF writer, its own linker. No NASM, no ld, no gcc needed to build your
+      programs.</p>
+  </div>
+  <div class="card">
+    <h3>Talks to Linux and C</h3>
+    <p>Make system calls, or call <code>printf</code> and any other function in a shared library. Routines with
+      arguments, return values and recursion follow the System V ABI.</p>
+  </div>
+  <div class="card">
+    <h3>Libraries both ways</h3>
+    <p>Build <code>.a</code> and <code>.so</code> libraries that C programs can link, and link your own
+      libraries back into other projects.</p>
+  </div>
+  <div class="card">
+    <h3>Write your own OS</h3>
+    <p>OS development mode gives you 16, 32 and 64-bit code, <code>INT</code>, <code>IN</code>/<code>OUT</code>,
+      <code>CLI</code>/<code>HLT</code> and one checkbox for a 512-byte boot sector.</p>
+  </div>
+  <div class="card">
+    <h3>Real data</h3>
+    <p>Signed and unsigned 8 to 64-bit values, strings, raw bytes, multi-dimensional arrays and structs with a
+      visual layout editor. Global, file and routine scope.</p>
+  </div>
+</section>
+
+<section class="wrap how" id="how">
+  <h2>How it works</h2>
+
+  <div class="step">
+    <div class="text">
+      <span class="num">1</span>
+      <h3>Pick an instruction</h3>
+      <p>Click the gap between two lines. The palette shows every instruction you can use there; type
+        "add" or "jump" to narrow it down.</p>
+    </div>
+    <img src="images/en_palette.png" alt="The instruction palette" loading="lazy">
+  </div>
+
+  <div class="step reverse">
+    <div class="text">
+      <span class="num">2</span>
+      <h3>Describe your data</h3>
+      <p>Register variables, strings and structs. The struct editor shows the size and offset of every member,
+        exactly as it will sit in memory.</p>
+    </div>
+    <img src="images/en_struct.png" alt="The struct editor" loading="lazy">
+  </div>
+
+  <div class="step">
+    <div class="text">
+      <span class="num">3</span>
+      <h3>Run it, and look inside</h3>
+      <p>Press F5 to build and run. The output window shows what your program printed and every byte it
+        became: address, machine code and a readable form, with your chips in between.</p>
+    </div>
+    <img src="images/en_output.png" alt="The machine code listing" loading="lazy">
+  </div>
+
+  <div class="step reverse">
+    <div class="text">
+      <span class="num">4</span>
+      <h3>Boot your own code</h3>
+      <p>Switch a project to OS development, choose 16-bit code and tick "boot sector". The result boots in
+        QEMU, the free PC emulator.</p>
+    </div>
+    <img src="images/en_os.png" alt="A 16-bit boot sector routine" loading="lazy">
+  </div>
+</section>
+
+<section class="wrap get" id="get">
+  <h2>Get it</h2>
+  <p>Gamer's Programming Soft 1 is free and open source (MIT License). It runs on Linux with GTK 4, and on
+    Windows 10 / 11 through WSL2.</p>
+  <pre><code>sudo apt install build-essential pkg-config libgtk-4-dev git
+git clone https://github.com/SugarWater442/GamersProgrammingSoft1.git
+cd GamersProgrammingSoft1
+make
+sudo make install
+gps1</code></pre>
+  <p>The README on GitHub has step-by-step instructions, including setting up WSL2 on Windows. The full manual
+    is included in English and Japanese.</p>
+  <p class="buttons">
+    <a class="btn primary" href="https://github.com/SugarWater442/GamersProgrammingSoft1">GitHub repository</a>
+    <a class="btn" href="https://github.com/SugarWater442/GamersProgrammingSoft1/archive/refs/heads/main.zip">Download ZIP</a>
+  </p>
+</section>
+
+<section class="wrap faq">
+  <h2>Questions</h2>
+  <details>
+    <summary>Do I need to know assembly?</summary>
+    <p>No. The chips read like plain sentences ("result = 1", "if less or equal, jump to done"), and the
+      samples show the common patterns. But if you do know assembly, you will feel right at home: registers
+      are there when you want them.</p>
+  </details>
+  <details>
+    <summary>Which CPUs does it support?</summary>
+    <p>It generates code for Intel64 / x86-64 (and 16 / 32-bit x86 for OS development). The code generator is
+      built so that other CPUs can be added later.</p>
+  </details>
+  <details>
+    <summary>Can I use what I make with C?</summary>
+    <p>Yes. Static and shared libraries are written in the standard Linux formats, so gcc can link them, and
+      your routines can call any C library function.</p>
+  </details>
+  <details>
+    <summary>Is it available in other languages?</summary>
+    <p>The screens and the manual are in English and Japanese. You can switch the language at any time from
+      the top right of the window.</p>
+  </details>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Gamer's Programming Soft 1 · made by Mark Tween · MIT License</p>
+  </div>
+</footer>
+
+</body>
+</html>

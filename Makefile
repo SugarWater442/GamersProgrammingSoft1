@@ -44,13 +44,17 @@ UI_SRC   = src/ui/main.c \
 CORE_OBJ = $(CORE_SRC:%.c=$(BUILD)/%.o)
 UI_OBJ   = $(UI_SRC:%.c=$(BUILD)/%.o)
 
-.PHONY: all test run clean check-gtk
+.PHONY: all test run clean check-gtk install uninstall
+
+# インストール先 (例: make install PREFIX=$$HOME/.local なら sudo は要らない)
+PREFIX  ?= /usr/local
+DESTDIR ?=
 
 all: check-gtk $(BUILD)/gps1 $(BUILD)/gps1-build
 
 check-gtk:
 	@pkg-config --exists gtk4 || { \
-	  echo "GTK 4 が見つかりません。README.md の「必要なもの」を見てください。"; \
+	  echo "GTK 4 が見つかりません。README.ja.md の「必要なもの」を見てください。"; \
 	  echo "GTK 4 not found. See \"Requirements\" in README.md."; exit 1; }
 
 $(BUILD)/gps1: $(CORE_OBJ) $(UI_OBJ)
@@ -98,3 +102,21 @@ run: all
 
 clean:
 	rm -rf $(BUILD)
+
+# bin/ に gps1 と gps1-build、share/gps1/ に画面の文字とテーマ、
+# share/applications/ にメニューの項目、share/icons/ にアイコン
+install: all
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/share/gps1/locale \
+	           $(DESTDIR)$(PREFIX)/share/gps1/theme $(DESTDIR)$(PREFIX)/share/applications \
+	           $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
+	install -m 755 $(BUILD)/gps1 $(BUILD)/gps1-build $(DESTDIR)$(PREFIX)/bin/
+	install -m 644 data/locale/*.txt $(DESTDIR)$(PREFIX)/share/gps1/locale/
+	install -m 644 data/theme/* $(DESTDIR)$(PREFIX)/share/gps1/theme/
+	install -m 644 dist/gps1.desktop $(DESTDIR)$(PREFIX)/share/applications/
+	install -m 644 dist/gps1.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/
+
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/gps1 $(DESTDIR)$(PREFIX)/bin/gps1-build
+	rm -rf $(DESTDIR)$(PREFIX)/share/gps1
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/gps1.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/gps1.svg

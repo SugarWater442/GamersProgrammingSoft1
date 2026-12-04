@@ -989,7 +989,14 @@ static void apply_item_text(MainWin *w, int field, const char *text)
         else if (m != NULL) str_replace(&m->name, text);
         break;
     case F_INIT:
-        if (d != NULL) str_replace(&d->init, text[0] ? text : NULL);
+        if (d != NULL && d->kind == DK_STRING) {
+            /* 文字列は \n などで改行・タブを書ける */
+            char *raw = str_unescape(text);
+            str_replace(&d->init, raw[0] ? raw : NULL);
+            free(raw);
+        } else if (d != NULL) {
+            str_replace(&d->init, text[0] ? text : NULL);
+        }
         break;
     case F_USES:
         if (r != NULL) str_replace(&r->uses, text[0] ? text : NULL);
@@ -1212,7 +1219,17 @@ static void build_data_form(MainWin *w, DataItem *d)
                  make_drop(w, names, p->nmodules, sel, F_MODULE, apply_item_index));
         free(names);
     }
-    grid_row(grid, &row, tr("props.init"), make_entry(w, d->init, F_INIT, apply_item_text));
+    if (d->kind == DK_STRING) {
+        /* 改行などは \n の形で見せる */
+        StrBuf esc;
+        sb_init(&esc);
+        sb_put_escaped(&esc, d->init);
+        grid_row(grid, &row, tr("props.init"),
+                 make_entry(w, esc.buf ? esc.buf : "", F_INIT, apply_item_text));
+        sb_free(&esc);
+    } else {
+        grid_row(grid, &row, tr("props.init"), make_entry(w, d->init, F_INIT, apply_item_text));
+    }
     gtk_box_append(GTK_BOX(w->panel_box), grid);
 
     box = hbox();
@@ -1345,50 +1362,295 @@ static void build_module_form(MainWin *w, Module *m)
     gtk_box_append(GTK_BOX(w->panel_box), box);
 }
 
-static void describe_type(const Project *p, const TypeRef *t, StrBuf *out)
+/* ---- 構造体の編集 ---- */
+
+static int prim_index(const TypeRef *t);
+
+#define FS_NAME     1
+#define FS_SCOPE    2
+#define FS_MNAME    1000   /* + メンバーの番号 */
+#define FS_MTYPE    2000
+#define FS_MDIMS    3000
+
+static StructDef *selected_struct(MainWin *w)
 {
-    const StructDef *s;
+    if (w->selected_id == NULL) return NULL;
+    return project_find_struct(w->project, w->selected_id);
+}
+
+/* 構造体 s が (中に入れた構造体もたどって) target を含むなら 1 */
+static int struct_contains(const Project *p, const StructDef *s, const char *target, int depth)
+{
+    int i;
+    const StructDef *c;
+
+    if (s == NULL || depth > p->nstructs + 1) return 1;   /* おかしいときは「含む」として断る */
+    if (strcmp(s->id, target) == 0) return 1;
+    for (i = 0; i < s->nmembers; i++) {
+        if (s->members[i].type.base != TY_STRUCT) continue;
+        c = project_find_struct(p, s->members[i].type.struct_id);
+        if (struct_contains(p, c, target, depth + 1)) return 1;
+    }
+    return 0;
+}
+
+/* メンバーの型に選べる構造体 (自分と、自分を含むものは除く)。数を返す */
+static int member_struct_choices(const Project *p, const StructDef *self, const StructDef **out)
+{
+    int i;
+    int n = 0;
+
+    for (i = 0; i < p->nstructs; i++) {
+        if (struct_contains(p, p->structs[i], self->id, 0)) continue;
+        out[n++] = p->structs[i];
+    }
+    return n;
+}
+
+static void apply_struct_text(MainWin *w, int field, const char *text)
+{
+    StructDef *st = selected_struct(w);
+    int i;
+    TypeRef t;
+
+    if (st == NULL) return;
+    if (field >= FS_MDIMS) {
+        StrBuf base;
+        i = field - FS_MDIMS;
+        if (i >= st->nmembers) return;
+        typeref_init(&t);
+        sb_init(&base);
+        typeref_base_to_string(&st->members[i].type, &base);
+        if (typeref_parse(&t, base.buf, text) != 0) {
+            show_error(w, tr("msg.bad_dims"), text);
+            sb_free(&base);
+            typeref_free(&t);
+            mw_refresh(w, RF_PANEL);
+            return;
+        }
+        sb_free(&base);
+        mw_begin_change(w);
+        st = selected_struct(w);
+        typeref_set_dims(&st->members[i].type, t.ndims, t.dims);
+        typeref_free(&t);
+        after_item_change(w, 1);
+        return;
+    }
+    mw_begin_change(w);
+    st = selected_struct(w);
+    if (field == FS_NAME) {
+        str_replace(&st->name, text);
+    } else if (field >= FS_MNAME && field < FS_MTYPE && field - FS_MNAME < st->nmembers) {
+        str_replace(&st->members[field - FS_MNAME].name, text);
+    }
+    after_item_change(w, field == FS_NAME ? 0 : 1);
+}
+
+static void apply_struct_index(MainWin *w, int field, int index)
+{
+    StructDef *st = selected_struct(w);
+    const StructDef **choices;
+    int nchoices;
     int i;
 
-    if (t->base == TY_STRUCT) {
-        s = project_find_struct(p, t->struct_id);
-        sb_printf(out, "%s %s", tr("type.struct"), s ? s->name : t->struct_id);
-    } else {
-        sb_printf(out, "%c%d", t->is_signed ? 's' : 'u', t->bits);
+    if (st == NULL) return;
+    if (field == FS_SCOPE) {
+        if (index < 0 || index > 1 || index == st->scope) return;
+        mw_begin_change(w);
+        selected_struct(w)->scope = index;
+        after_item_change(w, 1);
+        return;
     }
-    for (i = 0; i < t->ndims; i++) sb_printf(out, " [%ld]", t->dims[i]);
+    i = field - FS_MTYPE;
+    if (i < 0 || i >= st->nmembers) return;
+    choices = (const StructDef **)xmalloc(sizeof(StructDef *) * (size_t)(w->project->nstructs + 1));
+    nchoices = member_struct_choices(w->project, st, choices);
+    if (index >= 8 && index - 8 >= nchoices) { free(choices); return; }
+    mw_begin_change(w);
+    st = selected_struct(w);
+    /* 型だけ変える (要素数はそのまま) */
+    if (index < 8) typeref_set_prim(&st->members[i].type, prim_bits[index], prim_signed[index]);
+    else typeref_set_struct(&st->members[i].type, choices[index - 8]->id);
+    free(choices);
+    after_item_change(w, 1);
+}
+
+static void on_struct_add_member(GtkButton *b, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    StructDef *st;
+    TypeRef t;
+    StrBuf name;
+
+    (void)b;
+    if (selected_struct(w) == NULL) return;
+    mw_begin_change(w);
+    st = selected_struct(w);
+    typeref_init(&t);
+    typeref_set_prim(&t, 32, 1);
+    sb_init(&name);
+    sb_printf(&name, tr("default.member"), st->nmembers + 1);
+    struct_add_member(st, name.buf, &t);
+    sb_free(&name);
+    typeref_free(&t);
+    after_item_change(w, 1);
+}
+
+static void on_struct_remove_member(GtkButton *b, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    StructDef *st = selected_struct(w);
+    int i = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "member"));
+    int j;
+
+    if (st == NULL || i < 0 || i >= st->nmembers) return;
+    mw_begin_change(w);
+    st = selected_struct(w);
+    free(st->members[i].name);
+    typeref_free(&st->members[i].type);
+    for (j = i; j < st->nmembers - 1; j++) st->members[j] = st->members[j + 1];
+    st->nmembers--;
+    after_item_change(w, 1);
+}
+
+static void on_struct_move_member(GtkButton *b, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    StructDef *st = selected_struct(w);
+    int i = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "member"));
+    Member tmp;
+
+    if (st == NULL || i <= 0 || i >= st->nmembers) return;
+    mw_begin_change(w);
+    st = selected_struct(w);
+    tmp = st->members[i - 1];
+    st->members[i - 1] = st->members[i];
+    st->members[i] = tmp;
+    after_item_change(w, 1);
+}
+
+static GtkWidget *small_button(const char *label, const char *tip, int member,
+                               GCallback cb, MainWin *w)
+{
+    GtkWidget *x = gtk_button_new_with_label(label);
+
+    gtk_widget_add_css_class(x, "flat");
+    gtk_widget_set_tooltip_text(x, tip);
+    g_object_set_data(G_OBJECT(x), "member", GINT_TO_POINTER(member));
+    g_signal_connect(x, "clicked", cb, w);
+    return x;
 }
 
 static void build_struct_view(MainWin *w, StructDef *s)
 {
+    Project *p = w->project;
     GtkWidget *grid;
+    GtkWidget *box;
+    GtkWidget *wd;
+    const char *scopes[2];
+    const char **names;
+    const char **types;
+    const StructDef **choices;
+    int nchoices;
     int row;
     int i;
+    int k;
+    int sel;
     long off;
     char err[256];
     StrBuf sb;
     TypeRef t;
+    static const char *const prims[8] = {
+        "s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64"
+    };
 
     set_title(w, tr("panel.struct_title"));
     grid = new_grid();
     row = 0;
     sb_init(&sb);
-    grid_row(grid, &row, tr("props.name"), value_label(s->name));
+    grid_row(grid, &row, tr("props.name"), make_entry(w, s->name, FS_NAME, apply_struct_text));
     grid_row(grid, &row, tr("props.id"), value_label(s->id));
+
+    names = (const char **)xmalloc(sizeof(char *) * (size_t)(p->nmodules + 1));
+    sel = 0;
+    for (i = 0; i < p->nmodules; i++) {
+        names[i] = p->modules[i]->name;
+        if (strcmp(p->modules[i]->id, s->module_id) == 0) sel = i;
+    }
+    grid_row(grid, &row, tr("props.file"),
+             make_drop(w, names, p->nmodules, sel, F_MODULE, apply_item_index));
+    free(names);
+    scopes[0] = tr("scope.global");
+    scopes[1] = tr("scope.file");
+    grid_row(grid, &row, tr("props.scope"), make_drop(w, scopes, 2, s->scope, FS_SCOPE, apply_struct_index));
+
     typeref_init(&t);
     typeref_set_struct(&t, s->id);
-    type_size_text(w->project, &t, &sb);
+    type_size_text(p, &t, &sb);
     typeref_free(&t);
     grid_row(grid, &row, tr("props.size"), value_label(sb.buf));
-    for (i = 0; i < s->nmembers; i++) {
-        sb_clear(&sb);
-        describe_type(w->project, &s->members[i].type, &sb);
-        if (project_member_offset(w->project, s, i, &off, err, 256) == 0)
-            sb_printf(&sb, "   +%ld", off);
-        grid_row(grid, &row, s->members[i].name, value_label(sb.buf));
+
+    /* メンバー: 名前・型・要素数・位置・↑・× */
+    choices = (const StructDef **)xmalloc(sizeof(StructDef *) * (size_t)(p->nstructs + 1));
+    nchoices = member_struct_choices(p, s, choices);
+    types = (const char **)xmalloc(sizeof(char *) * (size_t)(8 + nchoices));
+    for (i = 0; i < 8; i++) types[i] = prims[i];
+    for (i = 0; i < nchoices; i++) types[8 + i] = choices[i]->name;
+    {
+        GtkWidget *mg = gtk_grid_new();     /* メンバーの表: 名前・型・要素数・位置・↑・× */
+        gtk_grid_set_row_spacing(GTK_GRID(mg), 6);
+        gtk_grid_set_column_spacing(GTK_GRID(mg), 6);
+        for (i = 0; i < s->nmembers; i++) {
+            const TypeRef *mt = &s->members[i].type;
+            wd = make_entry(w, s->members[i].name, FS_MNAME + i, apply_struct_text);
+            gtk_editable_set_width_chars(GTK_EDITABLE(wd), 10);
+            gtk_widget_set_hexpand(wd, TRUE);
+            gtk_grid_attach(GTK_GRID(mg), wd, 0, i, 1, 1);
+            sel = 2;
+            if (mt->base == TY_STRUCT) {
+                for (k = 0; k < nchoices; k++)
+                    if (strcmp(choices[k]->id, mt->struct_id) == 0) sel = 8 + k;
+            } else {
+                sel = prim_index(mt);
+            }
+            gtk_grid_attach(GTK_GRID(mg), make_drop(w, types, 8 + nchoices, sel, FS_MTYPE + i,
+                                                    apply_struct_index), 1, i, 1, 1);
+            sb_clear(&sb);
+            typeref_dims_to_string(mt, &sb);
+            wd = make_entry(w, sb.buf, FS_MDIMS + i, apply_struct_text);
+            g_object_set(wd, "placeholder-text", tr("panel.dims_short"), NULL);
+            gtk_editable_set_width_chars(GTK_EDITABLE(wd), 6);
+            gtk_widget_set_hexpand(wd, FALSE);
+            gtk_widget_set_tooltip_text(wd, tr("panel.dims_hint"));
+            gtk_grid_attach(GTK_GRID(mg), wd, 2, i, 1, 1);
+            sb_clear(&sb);
+            if (project_member_offset(p, s, i, &off, err, 256) == 0) sb_printf(&sb, "+%ld", off);
+            wd = value_label(sb.buf);
+            gtk_label_set_width_chars(GTK_LABEL(wd), 6);
+            gtk_label_set_xalign(GTK_LABEL(wd), 0.0f);
+            gtk_widget_set_tooltip_text(wd, tr("panel.member_offset"));
+            gtk_grid_attach(GTK_GRID(mg), wd, 3, i, 1, 1);
+            if (i > 0)
+                gtk_grid_attach(GTK_GRID(mg), small_button("↑", tr("panel.member_up"), i,
+                                G_CALLBACK(on_struct_move_member), w), 4, i, 1, 1);
+            gtk_grid_attach(GTK_GRID(mg), small_button("×", tr("panel.member_remove"), i,
+                            G_CALLBACK(on_struct_remove_member), w), 5, i, 1, 1);
+        }
+        if (s->nmembers > 0) grid_row(grid, &row, tr("panel.members"), mg);
     }
+    free(types);
+    free(choices);
+    wd = gtk_button_new_with_label(tr("panel.add_member"));
+    gtk_widget_set_halign(wd, GTK_ALIGN_START);
+    g_signal_connect(wd, "clicked", G_CALLBACK(on_struct_add_member), w);
+    grid_row(grid, &row, s->nmembers == 0 ? tr("panel.members") : "", wd);
+
     gtk_box_append(GTK_BOX(w->panel_box), grid);
-    gtk_box_append(GTK_BOX(w->panel_box), ui_label(tr("panel.struct_hint"), "hint"));
+    gtk_box_append(GTK_BOX(w->panel_box), hint_label(tr("panel.struct_hint")));
+    box = hbox();
+    gtk_box_append(GTK_BOX(box), button(tr("btn.delete_item"), "danger",
+                                        G_CALLBACK(on_delete_item), w));
+    gtk_box_append(GTK_BOX(w->panel_box), box);
     sb_free(&sb);
 }
 

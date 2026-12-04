@@ -1,11 +1,11 @@
 # Gamer's Programming Soft 1 project file
-# Hello World: システムコール write(1, 文字列, 14) で文字を出す
+# Hello World: prints text with the write(1, text, 14) system call
 GPS1 format=1
 project name="hello" mode=app target=x86_64 next_id=00003 entry=00002
-module id=00000 name="メイン"
-data id=00001 name="あいさつ" module=00000 scope=global kind=string type=u8 dims=14 init="Hello, World!\n"
-routine id=00002 name="メイン" module=00000 scope=global conv=none
-  chip op=comment a="text:write(1, あいさつ, 14) … 1 番 = 画面 (標準出力)"
+module id=00000 name="Main"
+data id=00001 name="greeting" module=00000 scope=global kind=string type=u8 dims=14 init="Hello, World!\n"
+routine id=00002 name="Main" module=00000 scope=global conv=none
+  chip op=comment a="text:write(1, greeting, 14) ... 1 = the screen (standard output)"
   chip op=copy a="reg:rdi" b="imm:1"
   chip op=addr a="reg:rsi" b="data:00001"
   chip op=copy a="reg:rdx" b="imm:14"

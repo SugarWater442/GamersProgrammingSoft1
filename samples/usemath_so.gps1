@@ -1,10 +1,10 @@
 # Gamer's Programming Soft 1 project file
-# .so (共有ライブラリ) を実行時に読み込む例。先に mathlib.gps1 をビルドしておく。
-#   実行ファイルと同じフォルダ (out/) の libmathlib.so が読み込まれる。
-#   7 の 2 乗を出し、それに 1 を足して出す (value = 49、value = 50)。
+# Loads a .so (shared library) at run time. Build mathlib.gps1 first.
+#   libmathlib.so is loaded from the executable's folder (out/).
+#   Prints 7 squared, then adds 1 and prints again (value = 49, value = 50).
 GPS1 format=1
 project name="usemath_so" mode=app target=x86_64 next_id=00030 entry=00005
-module id=00000 name="メイン"
+module id=00000 name="Main"
 extern id=00001 name="square" module=00000 symbol="square" library="libmathlib.so" conv=sysv ret=u64
   param name="x" type=u64
 endextern
@@ -13,9 +13,9 @@ extern id=00002 name="add" module=00000 symbol="add" library="libmathlib.so" con
   param name="b" type=u64
 endextern
 extern id=00003 name="show" module=00000 symbol="show" library="libmathlib.so" conv=sysv
-  param name="値" type=u64
+  param name="value" type=u64
 endextern
-routine id=00005 name="メイン" module=00000 scope=global conv=none
+routine id=00005 name="Main" module=00000 scope=global conv=none
   chip op=call_extern a="extern:00001" b="data:00010" arg1="imm:7"
   chip op=call_extern a="extern:00003" arg1="data:00010"
   chip op=call_extern a="extern:00002" b="data:00010" arg1="data:00010" arg2="imm:1"

@@ -333,7 +333,8 @@ AND演算 / OR演算 / XOR演算 / NOT /
 ```
 /
 ├─ CLAUDE.md          … このファイル
-├─ README.md          … 概要・ビルド方法(日英)
+├─ README.md          … 概要・ダウンロード・ビルド・インストール(英語)
+├─ README.ja.md       … 同じ内容の日本語版
 ├─ LICENSE            … MIT
 ├─ Makefile
 ├─ src/
@@ -348,9 +349,11 @@ AND演算 / OR演算 / XOR演算 / NOT /
 ├─ data/
 │  ├─ theme/          … やわらかい緑のテーマ
 │  └─ locale/         … ja / en 翻訳
+├─ dist/              … メニュー項目(gps1.desktop)とアイコン(gps1.svg)
 ├─ docs/
-│  └─ manual/         … ユーザー向け HTML マニュアル(ja / en)
-├─ samples/           … サンプルプロジェクト(Hello World、ブートセクタなど)
+│  └─ manual/         … ユーザー向け HTML マニュアル(en/ ja/ images/ style.css)
+├─ site/              … neocities 用の英語の紹介ページ(index.html, style.css, images/)
+├─ samples/           … サンプルプロジェクト(英語。ja/ に日本語版)
 └─ tests/
 ```
 
@@ -382,6 +385,15 @@ AND演算 / OR演算 / XOR演算 / NOT /
      英語版と日本語版の別ファイルで出す。
    - その後 neocities で英語のみの紹介記事を公開する。見栄えのよい HTML/CSS と
      紹介の内容は Claude が書く(段階 8 で作る)。
+   段階 8 で決めたこと(2026-12-04):
+   - 言語: settings.ini に無ければ、LANG が ja で始まるとき日本語、それ以外は英語。
+   - `make install` / `make uninstall`(PREFIX 既定 /usr/local、DESTDIR 対応)。データは
+     実行ファイルから見た ../share/gps1 も探す。
+   - 構造体の編集画面(メンバーの追加・削除・上へ・型・要素数・オフセット表示、自分を含む型は選べない)。
+   - サンプルは英語版を samples/、日本語版を samples/ja/ に置き、test_build で全部ビルドできるか確かめる。
+   - 文字列の初期値は入力欄では \n \t \\ の形で見せて書ける(保存は元の文字)。
+   - 説明書の画面の画像は docs/manual/images/(en_*.png / ja_*.png)。
+   - GitHub のユーザー名は SugarWater442(表示名 Mark Tween)。README・site の URL に使っている。
 
 ---
 

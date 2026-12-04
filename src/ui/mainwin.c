@@ -515,6 +515,28 @@ static void on_add_extern(GtkButton *b, gpointer data)
     after_add(w, e->id);
 }
 
+static void on_add_struct(GtkButton *b, gpointer data)
+{
+    MainWin *w;
+    StructDef *st;
+    TypeRef t;
+    StrBuf name;
+
+    (void)b;
+    w = (MainWin *)data;
+    if (default_module(w) == NULL) return;
+    mw_begin_change(w);
+    st = project_add_struct(w->project, tr("default.struct"), default_module(w), SCOPE_GLOBAL);
+    typeref_init(&t);
+    typeref_set_prim(&t, 32, 1);
+    sb_init(&name);
+    sb_printf(&name, tr("default.member"), 1);
+    struct_add_member(st, name.buf, &t);
+    sb_free(&name);
+    typeref_free(&t);
+    after_add(w, st->id);
+}
+
 static void on_add_file(GtkButton *b, gpointer data)
 {
     MainWin *w;
@@ -574,7 +596,7 @@ static void refresh_title(MainWin *w)
 static void refresh_static_texts(MainWin *w)
 {
     GtkWidget *c;
-    static const char *const keys[] = { "add.routine", "add.data", "add.extern", "add.file" };
+    static const char *const keys[] = { "add.routine", "add.data", "add.extern", "add.struct", "add.file" };
     int i;
 
     gtk_label_set_text(GTK_LABEL(w->sidebar_title), tr("sidebar.title"));
@@ -596,7 +618,7 @@ static void refresh_static_texts(MainWin *w)
     i = 0;
     for (c = gtk_widget_get_first_child(w->add_popover_box); c != NULL;
          c = gtk_widget_get_next_sibling(c)) {
-        if (i < 3) gtk_button_set_label(GTK_BUTTON(c), tr(keys[i]));
+        if (i < 5) gtk_button_set_label(GTK_BUTTON(c), tr(keys[i]));
         i++;
     }
     c = (GtkWidget *)g_object_get_data(G_OBJECT(w->btn_new), "app");
@@ -1223,8 +1245,8 @@ void mainwin_open(GtkApplication *app, Project *project, const char *path)
     GtkWidget *info;
     GtkWidget *msg;
     static const char *const langs[] = { "日本語", "English", NULL };
-    const char *add_labels[4];
-    GCallback add_cbs[4];
+    const char *add_labels[5];
+    GCallback add_cbs[5];
     const char *new_labels[2];
     GCallback new_cbs[2];
 
@@ -1314,12 +1336,14 @@ void mainwin_open(GtkApplication *app, Project *project, const char *path)
     add_labels[0] = tr("add.routine");
     add_labels[1] = tr("add.data");
     add_labels[2] = tr("add.extern");
-    add_labels[3] = tr("add.file");
+    add_labels[3] = tr("add.struct");
+    add_labels[4] = tr("add.file");
     add_cbs[0] = G_CALLBACK(on_add_routine);
     add_cbs[1] = G_CALLBACK(on_add_data);
     add_cbs[2] = G_CALLBACK(on_add_extern);
-    add_cbs[3] = G_CALLBACK(on_add_file);
-    pop = popover_with_buttons(w, &w->add_popover_box, add_labels, add_cbs, 4);
+    add_cbs[3] = G_CALLBACK(on_add_struct);
+    add_cbs[4] = G_CALLBACK(on_add_file);
+    pop = popover_with_buttons(w, &w->add_popover_box, add_labels, add_cbs, 5);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(w->add_menu), pop);
     gtk_box_append(GTK_BOX(side_head), w->add_menu);
     gtk_box_append(GTK_BOX(side), side_head);

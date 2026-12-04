@@ -200,3 +200,37 @@ void set_err(char *buf, int bufsize, const char *fmt, ...)
     vsnprintf(buf, (size_t)bufsize, fmt, ap);
     va_end(ap);
 }
+
+void sb_put_escaped(StrBuf *sb, const char *s)
+{
+    if (s == NULL) return;
+    for (; *s; s++) {
+        switch (*s) {
+        case '\n': sb_puts(sb, "\\n");  break;
+        case '\t': sb_puts(sb, "\\t");  break;
+        case '\r': sb_puts(sb, "\\r");  break;
+        case '\\': sb_puts(sb, "\\\\"); break;
+        default:   sb_putc(sb, *s);     break;
+        }
+    }
+}
+
+char *str_unescape(const char *s)
+{
+    StrBuf sb;
+
+    sb_init(&sb);
+    for (; s != NULL && *s; s++) {
+        if (*s == '\\' && s[1] != '\0') {
+            switch (s[1]) {
+            case 'n':  sb_putc(&sb, '\n'); s++; continue;
+            case 't':  sb_putc(&sb, '\t'); s++; continue;
+            case 'r':  sb_putc(&sb, '\r'); s++; continue;
+            case '\\': sb_putc(&sb, '\\'); s++; continue;
+            }
+        }
+        sb_putc(&sb, *s);
+    }
+    if (sb.buf == NULL) return xstrdup("");
+    return sb.buf;
+}
