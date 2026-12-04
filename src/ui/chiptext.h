@@ -12,6 +12,7 @@
 #define GPS_CHIPTEXT_H
 
 #include "../core/project.h"
+#include "../ir/diag.h"
 
 /* 命令の表示名 (例「加算」) */
 const char *op_display_name(int op);
@@ -29,6 +30,9 @@ void chip_display(const Project *p, const Chip *c, StrBuf *out);
 /* チェック結果の説明 */
 void chip_check_text(const Project *p, int code, const char *id, int arg,
                      StrBuf *out);
+
+/* ビルドの診断の説明 (どのルーチンの何行目かも付ける) */
+void diag_text(const Project *p, const Diag *d, StrBuf *out);
 
 /* 命令の分類 (表示の色分け用 CSS クラス名) */
 const char *op_css_class(int op);

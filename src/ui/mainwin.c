@@ -31,6 +31,8 @@
 #define AFTER_NEW    1
 #define AFTER_OPEN   2
 #define AFTER_CLOSE  3
+#define AFTER_BUILD  4
+#define AFTER_RUN    5
 
 static void fill_list(MainWin *w);
 static void refresh_title(MainWin *w);
@@ -378,10 +380,21 @@ static void fill_list(MainWin *w)
         gtk_list_box_remove(GTK_LIST_BOX(w->list), child);
 
     add_section(w, tr("section.routines"));
-    for (i = 0; i < p->nroutines; i++)
-        add_item(w, p->routines[i]->id, p->routines[i]->name,
-                 p->routines[i]->scope == SCOPE_FILE ? scope_text(SCOPE_FILE) : NULL,
-                 w->routine_id && strcmp(w->routine_id, p->routines[i]->id) == 0);
+    for (i = 0; i < p->nroutines; i++) {
+        const Routine *r = p->routines[i];
+        int is_entry = p->entry_id ? strcmp(p->entry_id, r->id) == 0 : i == 0;
+        StrBuf note;
+
+        sb_init(&note);
+        if (is_entry) sb_puts(&note, tr("list.entry"));
+        if (r->scope == SCOPE_FILE) {
+            if (note.len) sb_puts(&note, " ");
+            sb_puts(&note, scope_text(SCOPE_FILE));
+        }
+        add_item(w, r->id, r->name, note.len ? note.buf : NULL,
+                 w->routine_id && strcmp(w->routine_id, r->id) == 0);
+        sb_free(&note);
+    }
 
     add_section(w, tr("section.data"));
     for (i = 0; i < p->ndata; i++)
@@ -535,6 +548,10 @@ static void refresh_title(MainWin *w)
 
     gtk_widget_set_sensitive(w->btn_undo, w->undo.n > 0);
     gtk_widget_set_sensitive(w->btn_redo, w->redo.n > 0);
+    gtk_widget_set_sensitive(w->btn_run, w->project->mode == MODE_APP && !w->out_running);
+    gtk_widget_set_sensitive(w->btn_build, !w->out_running);
+    gtk_widget_set_tooltip_text(w->btn_run, w->project->mode == MODE_APP
+                                ? tr("btn.run_tip") : tr("btn.run_os_tip"));
 }
 
 static void refresh_static_texts(MainWin *w)
@@ -551,6 +568,13 @@ static void refresh_static_texts(MainWin *w)
     gtk_widget_set_tooltip_text(w->btn_undo, tr("btn.undo"));
     gtk_widget_set_tooltip_text(w->btn_redo, tr("btn.redo"));
     gtk_widget_set_tooltip_text(w->add_menu, tr("add.tooltip"));
+    gtk_button_set_label(GTK_BUTTON(w->btn_build), tr("btn.build"));
+    gtk_button_set_label(GTK_BUTTON(w->btn_run), tr("btn.run"));
+    gtk_button_set_label(GTK_BUTTON(w->btn_output), tr("btn.output"));
+    gtk_widget_set_tooltip_text(w->btn_build, tr("btn.build_tip"));
+    gtk_widget_set_tooltip_text(w->btn_output, tr("btn.output_tip"));
+    /* 出力ウィンドウは次に開くときに新しい言語で作り直す */
+    if (w->out_win != NULL) gtk_window_destroy(GTK_WINDOW(w->out_win));
 
     i = 0;
     for (c = gtk_widget_get_first_child(w->add_popover_box); c != NULL;
@@ -662,6 +686,12 @@ static void run_after(MainWin *w, int after)
     case AFTER_CLOSE:
         g_object_set_data(G_OBJECT(w->window), "closing-ok", GINT_TO_POINTER(1));
         gtk_window_destroy(GTK_WINDOW(w->window));
+        break;
+    case AFTER_BUILD:
+        build_now(w, 0);
+        break;
+    case AFTER_RUN:
+        build_now(w, 1);
         break;
     default:
         break;
@@ -974,6 +1004,41 @@ static void act_open(GSimpleAction *a, GVariant *v, gpointer data)
     confirm_discard((MainWin *)data, AFTER_OPEN);
 }
 
+/* ビルド・実行: 変更があれば先に保存する */
+static void build_or_run(MainWin *w, int after)
+{
+    if (w->out_running) return;
+    if (w->path == NULL || is_dirty(w)) {
+        save_then(w, after);
+        return;
+    }
+    run_after(w, after);
+}
+
+static void act_build(GSimpleAction *a, GVariant *v, gpointer data)
+{
+    (void)a; (void)v;
+    build_or_run((MainWin *)data, AFTER_BUILD);
+}
+
+static void act_run(GSimpleAction *a, GVariant *v, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+
+    (void)a; (void)v;
+    if (w->project->mode != MODE_APP) {
+        mw_message(w, tr("btn.run_os_tip"));
+        return;
+    }
+    build_or_run(w, AFTER_RUN);
+}
+
+static void act_output(GSimpleAction *a, GVariant *v, gpointer data)
+{
+    (void)a; (void)v;
+    mw_view_output((MainWin *)data);
+}
+
 static void new_with_mode(MainWin *w, int mode)
 {
     gtk_menu_button_popdown(GTK_MENU_BUTTON(w->btn_new));
@@ -1015,6 +1080,7 @@ static void on_destroy(GtkWidget *widget, gpointer data)
         guint id = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(w->status), "msg-timer"));
         if (id != 0) g_source_remove(id);
     }
+    build_cleanup(w);
     project_free(w->project);
     free(w->path);
     free(w->saved_text);
@@ -1064,8 +1130,13 @@ static void setup_actions(MainWin *w)
         { "paste",   act_paste,   NULL, NULL, NULL, { 0 } },
         { "save",    act_save,    NULL, NULL, NULL, { 0 } },
         { "save-as", act_save_as, NULL, NULL, NULL, { 0 } },
-        { "open",    act_open,    NULL, NULL, NULL, { 0 } }
+        { "open",    act_open,    NULL, NULL, NULL, { 0 } },
+        { "build",   act_build,   NULL, NULL, NULL, { 0 } },
+        { "run",     act_run,     NULL, NULL, NULL, { 0 } },
+        { "output",  act_output,  NULL, NULL, NULL, { 0 } }
     };
+    static const char *const build_keys[] = { "F7", "<Control>b", NULL };
+    static const char *const run_keys[]   = { "F5", NULL };
     static const char *const undo_keys[]  = { "<Control>z", NULL };
     static const char *const redo_keys[]  = { "<Control>y", "<Control><Shift>z", NULL };
     static const char *const copy_keys[]  = { "<Control>c", NULL };
@@ -1085,6 +1156,8 @@ static void setup_actions(MainWin *w)
     gtk_application_set_accels_for_action(w->app, "win.save", save_keys);
     gtk_application_set_accels_for_action(w->app, "win.save-as", saveas_keys);
     gtk_application_set_accels_for_action(w->app, "win.open", open_keys);
+    gtk_application_set_accels_for_action(w->app, "win.build", build_keys);
+    gtk_application_set_accels_for_action(w->app, "win.run", run_keys);
 }
 
 static GtkWidget *popover_with_buttons(MainWin *w, GtkWidget **box_out,
@@ -1135,6 +1208,7 @@ void mainwin_open(GtkApplication *app, Project *project, const char *path)
     GCallback new_cbs[2];
 
     w = (MainWin *)xcalloc(1, sizeof(MainWin));
+    diag_init(&w->out_diags);
     w->app = app;
     w->project = project;
     w->path = xstrdup_or_null(path);
@@ -1188,6 +1262,22 @@ void mainwin_open(GtkApplication *app, Project *project, const char *path)
     g_signal_connect(w->lang_drop, "notify::selected",
                      G_CALLBACK(on_language_changed), w);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(header), w->lang_drop);
+
+    /* ビルド・実行・出力を見る (pack_end は右から並ぶ) */
+    w->btn_output = gtk_button_new_with_label("");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(w->btn_output), "win.output");
+    gtk_widget_add_css_class(w->btn_output, "header-button");
+    w->btn_run = gtk_button_new_with_label("");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(w->btn_run), "win.run");
+    gtk_widget_add_css_class(w->btn_run, "header-button");
+    gtk_widget_add_css_class(w->btn_run, "run-button");
+    w->btn_build = gtk_button_new_with_label("");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(w->btn_build), "win.build");
+    gtk_widget_add_css_class(w->btn_build, "header-button");
+    gtk_widget_add_css_class(w->btn_build, "build-button");
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), w->btn_output);
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), w->btn_run);
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), w->btn_build);
     gtk_window_set_titlebar(GTK_WINDOW(w->window), header);
 
     /* ---- 左: プロジェクトの中身 ---- */

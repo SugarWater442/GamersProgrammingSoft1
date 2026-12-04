@@ -1,0 +1,61 @@
+/*
+ * diag.h -- ビルドのときの問題の知らせ (診断)
+ *
+ * 文章ではなく「番号 + 引数」で持ち、画面で翻訳して出す
+ * (data/locale の「diag.<番号>」)。
+ *
+ * ゲーマー式普通のプログラミングソフト1号 (Gamer's Programming Soft 1)
+ * MIT License
+ */
+#ifndef GPS_DIAG_H
+#define GPS_DIAG_H
+
+#include "../core/util.h"
+
+#define DG_CHECK            1   /* 行のチェック (sub = CHK_*, arg = 識別ID, opr) */
+#define DG_NO_ROUTINE       2   /* ルーチンが 1 つもない */
+#define DG_AGGREGATE        3   /* 配列・構造体のデータを直接使った (arg = 名前) */
+#define DG_SIZE_MISMATCH    4   /* サイズが合わない (arg = "32/64" など) */
+#define DG_IMM_TOO_BIG      5   /* 即値が大きすぎる (arg = 値) */
+#define DG_NEED_64BIT       6   /* 64bit (アドレス) が必要 (arg = 名前) */
+#define DG_WRITE_CONST      7   /* 定数に書き込もうとした (arg = 名前) */
+#define DG_WRITE_IMM        8   /* 書き込み先が数値 */
+#define DG_NOT_YET          9   /* この版ではまだ使えない命令 (arg = 命令名) */
+#define DG_BAD_INIT         10  /* 初期値が読めない (arg = 名前) */
+#define DG_INIT_TOO_LONG    11  /* 初期値が長すぎる (arg = 名前) */
+#define DG_BAD_BYTES        12  /* バイト列が読めない (arg = 文字列) */
+#define DG_NOT_IN_APP       13  /* OS内のソフト用では使えない (arg = 命令名) */
+#define DG_TOO_FAR          14  /* 相対アドレスが届かない (プログラムが大きすぎる) */
+#define DG_UNUSED_15        15  /* (使っていない) */
+#define DG_IO               16  /* ファイルを書けない (arg = パス) */
+#define DG_NEED_SAVE        17  /* 先に保存が必要 */
+#define DG_BAD_REG_USE      18  /* そのレジスタはここでは使えない (arg = レジスタ名) */
+#define DG__COUNT           19
+
+typedef struct Diag {
+    int   code;        /* DG_* */
+    int   sub;         /* DG_CHECK のとき CHK_* */
+    int   opr;         /* オペランド番号 (0 から) */
+    char *routine_id;  /* どのルーチンか (NULL 可) */
+    int   line;        /* 何行目か (0 から、-1 = 行に関係しない) */
+    char *arg;         /* 引数 */
+    char *detail;      /* 詳しい出力 (ツールのエラーなど) */
+} Diag;
+
+typedef struct DiagList {
+    Diag *items;
+    int   n;
+    int   cap;
+} DiagList;
+
+void diag_init(DiagList *l);
+void diag_free(DiagList *l);
+void diag_add(DiagList *l, int code, const char *routine_id, int line,
+              const char *arg);
+/* 最後に足した診断 (sub・opr・detail を書き足すため) */
+Diag *diag_last(DiagList *l);
+
+/* 英語の短い説明 (テストやコマンドライン用) */
+void diag_describe(const Diag *d, StrBuf *out);
+
+#endif

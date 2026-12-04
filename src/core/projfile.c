@@ -92,6 +92,7 @@ void project_write(const Project *p, StrBuf *out)
     kv_bare(out, "mode", mode_keyword(p->mode));
     kv_bare(out, "target", target_keyword(p->target));
     kv_bare(out, "next_id", p->next_id);
+    if (p->entry_id != NULL) kv_bare(out, "entry", p->entry_id);
     sb_putc(out, '\n');
 
     for (i = 0; i < p->nmodules; i++) {
@@ -553,6 +554,8 @@ static int handle_record(Loader *ld, const Record *rec)
         v = need_id(ld, rec, "next_id", &bad);
         if (bad) return -1;
         str_replace(&p->next_id, v);
+        v = rec_get(rec, "entry");
+        if (v != NULL && ident_is_valid(v)) str_replace(&p->entry_id, v);
         return 0;
     }
     if (strcmp(kw, "module") == 0) {

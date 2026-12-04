@@ -729,6 +729,26 @@ static void build_range(MainWin *w)
 #define F_CONV      10
 #define F_USES      11
 
+/* 「プログラムの始まり」のチェック */
+static void on_entry_toggled(GtkCheckButton *cb, gpointer data)
+{
+    MainWin *w = (MainWin *)data;
+    Project *p = w->project;
+    const char *id = w->selected_id;
+    int on;
+    int now;
+
+    if (w->refreshing || id == NULL || project_find_routine(p, id) == NULL) return;
+    on = gtk_check_button_get_active(cb) ? 1 : 0;
+    now = p->entry_id ? strcmp(p->entry_id, id) == 0
+                      : (p->nroutines > 0 && strcmp(p->routines[0]->id, id) == 0);
+    if (on == now) return;
+    mw_begin_change(w);
+    str_replace(&p->entry_id, on ? id : NULL);
+    p->dirty = 1;
+    mw_refresh(w, RF_LIST | RF_TITLE | RF_PANEL);
+}
+
 /* 型の選択肢: s8 s16 s32 s64 u8 u16 u32 u64 構造体… */
 static const int prim_bits[8]   = { 8, 16, 32, 64, 8, 16, 32, 64 };
 static const int prim_signed[8] = { 1, 1, 1, 1, 0, 0, 0, 0 };
@@ -1073,6 +1093,14 @@ static void build_routine_form(MainWin *w, Routine *r)
         GtkWidget *e = make_entry(w, r->uses, F_USES, apply_item_text);
         g_object_set(e, "placeholder-text", tr("panel.uses_hint"), NULL);
         grid_row(grid, &row, tr("props.uses"), e);
+    }
+    {
+        GtkWidget *cb = gtk_check_button_new_with_label(tr("props.entry_hint"));
+        int is_entry = p->entry_id ? strcmp(p->entry_id, r->id) == 0
+                                   : (p->nroutines > 0 && p->routines[0] == r);
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(cb), is_entry);
+        g_signal_connect(cb, "toggled", G_CALLBACK(on_entry_toggled), w);
+        grid_row(grid, &row, tr("props.entry"), cb);
     }
     sb_printf(&sb, "%d", r->nchips);
     grid_row(grid, &row, tr("props.lines"), value_label(sb.buf));

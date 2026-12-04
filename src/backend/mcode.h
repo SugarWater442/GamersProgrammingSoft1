@@ -1,0 +1,82 @@
+/*
+ * mcode.h -- バックエンドが作る機械語の入れ物 (CPU に依存しない)
+ *
+ * バックエンド (src/backend/<cpu>/) はプログラムチップの中間表現から
+ * 機械語のバイト列を直接作り、ここに入れる。外部のアセンブラやリンカは使わない。
+ *
+ *   セクション  … text (命令)、rodata (定数)、data (初期値あり)、bss (初期値なし)
+ *   再配置      … 「text の何バイト目に、どこかの場所への相対アドレス (32bit) を書く」
+ *                 という約束。置き場所 (アドレス) が決まってから出力側 (src/output) が書き込む。
+ *   一覧        … 「出力を見る」で見せる、アドレス・バイト列・命令の文字の一覧
+ *
+ * ゲーマー式普通のプログラミングソフト1号 (Gamer's Programming Soft 1)
+ * MIT License
+ */
+#ifndef GPS_MCODE_H
+#define GPS_MCODE_H
+
+#include "../core/util.h"
+
+#define SEC_TEXT    0
+#define SEC_RODATA  1
+#define SEC_DATA    2
+#define SEC_BSS     3
+#define SEC__COUNT  4
+
+typedef struct MSection {
+    unsigned char *bytes;   /* bss は NULL (大きさだけ) */
+    long           size;
+    long           cap;
+    long           align;   /* セクションの先頭の境界 */
+} MSection;
+
+/* text の at から 4 バイトに「(sec の off の番地) - (text の next の番地)」を書く */
+typedef struct MReloc {
+    long at;
+    long next;
+    int  sec;
+    long off;
+} MReloc;
+
+/* 一覧の 1 行 (len = 0 ならコメントや見出しだけの行) */
+typedef struct MLine {
+    int   sec;
+    long  off;
+    long  len;
+    char *text;
+} MLine;
+
+typedef struct MCode {
+    MSection  sec[SEC__COUNT];
+    MReloc   *relocs;
+    int       nrelocs;
+    int       cap_relocs;
+    MLine    *lines;
+    int       nlines;
+    int       cap_lines;
+    long      entry;        /* プログラムの始まり (text の中の位置) */
+    long      org;          /* OS開発用: 読み込まれる番地 (ORG) */
+    int       bits;         /* 64 (将来 16 / 32 も) */
+} MCode;
+
+void mcode_init(MCode *m);
+void mcode_free(MCode *m);
+
+/* セクションの末尾にバイトを足す (bss は大きさだけ増やす) */
+void mcode_put(MCode *m, int sec, const unsigned char *b, long n);
+/* セクションの大きさを align の倍数にそろえる (text は fill で埋める) */
+void mcode_align(MCode *m, int sec, long align, unsigned char fill);
+
+void mcode_reloc(MCode *m, long at, long next, int sec, long off);
+void mcode_line(MCode *m, int sec, long off, long len, const char *text);
+
+/*
+ * 一覧を文字にする。base[] は各セクションの先頭の番地
+ * (出力側がレイアウトを決めたあとの値)。
+ */
+void mcode_listing(const MCode *m, const long long base[SEC__COUNT], StrBuf *out);
+
+/* 再配置を当てはめる (text を書き換える)。範囲外があれば -1 */
+int mcode_apply_relocs(MCode *m, const long long base[SEC__COUNT]);
+
+#endif

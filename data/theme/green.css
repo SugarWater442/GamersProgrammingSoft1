@@ -342,3 +342,57 @@ button.suggested {
     font-size: 0.8em;
     color: #6d8a70;
 }
+
+/* ---- ビルド・実行 (段階4) ---- */
+button.build-button {
+    background: #e3f3e1;
+    color: #2f6b35;
+    font-weight: bold;
+}
+
+button.run-button {
+    background: #7cc47f;
+    color: #ffffff;
+    font-weight: bold;
+}
+
+button.run-button:disabled {
+    background: #dfe9de;
+    color: #9db39e;
+}
+
+.out-status {
+    font-size: 1.15em;
+    font-weight: bold;
+    padding: 4px 2px;
+}
+
+.out-status.out-ok  { color: #2f6b35; }
+.out-status.out-bad { color: #a33b2b; }
+
+.diag-list {
+    background: transparent;
+}
+
+.diag-row {
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    border-radius: 10px;
+    background-color: #fdf1ee;
+    border: 1px solid #f1d3cb;
+    transition: background-color 150ms ease;
+}
+
+.diag-row:hover {
+    background-color: #fbe2dc;
+}
+
+.diag-text {
+    color: #7a2f22;
+}
+
+textview.mono-view,
+textview.mono-view text {
+    background-color: #f6fbf5;
+    color: #253b27;
+}

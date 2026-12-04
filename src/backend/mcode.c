@@ -1,0 +1,186 @@
+/*
+ * mcode.c -- 機械語の入れ物
+ *
+ * ゲーマー式普通のプログラミングソフト1号 (Gamer's Programming Soft 1)
+ * MIT License
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "mcode.h"
+
+void mcode_init(MCode *m)
+{
+    int i;
+
+    memset(m, 0, sizeof(*m));
+    for (i = 0; i < SEC__COUNT; i++) m->sec[i].align = 16;
+    m->bits = 64;
+}
+
+void mcode_free(MCode *m)
+{
+    int i;
+
+    for (i = 0; i < SEC__COUNT; i++) free(m->sec[i].bytes);
+    for (i = 0; i < m->nlines; i++) free(m->lines[i].text);
+    free(m->lines);
+    free(m->relocs);
+    memset(m, 0, sizeof(*m));
+}
+
+static void grow(MSection *s, long need)
+{
+    long cap;
+
+    if (need <= s->cap) return;
+    cap = s->cap ? s->cap : 256;
+    while (cap < need) cap *= 2;
+    s->bytes = (unsigned char *)xrealloc(s->bytes, (size_t)cap);
+    s->cap = cap;
+}
+
+void mcode_put(MCode *m, int sec, const unsigned char *b, long n)
+{
+    MSection *s = &m->sec[sec];
+
+    if (n <= 0) return;
+    if (sec != SEC_BSS) {
+        grow(s, s->size + n);
+        if (b != NULL) memcpy(s->bytes + s->size, b, (size_t)n);
+        else memset(s->bytes + s->size, 0, (size_t)n);
+    }
+    s->size += n;
+}
+
+void mcode_align(MCode *m, int sec, long align, unsigned char fill)
+{
+    MSection *s = &m->sec[sec];
+    long pad;
+    long i;
+
+    if (align <= 1) return;
+    pad = (align - s->size % align) % align;
+    if (pad == 0) return;
+    if (sec == SEC_BSS) {
+        s->size += pad;
+        return;
+    }
+    grow(s, s->size + pad);
+    for (i = 0; i < pad; i++) s->bytes[s->size + i] = fill;
+    s->size += pad;
+}
+
+void mcode_reloc(MCode *m, long at, long next, int sec, long off)
+{
+    MReloc *r;
+
+    if (m->nrelocs == m->cap_relocs) {
+        m->cap_relocs = m->cap_relocs ? m->cap_relocs * 2 : 64;
+        m->relocs = (MReloc *)xrealloc(m->relocs, sizeof(MReloc) * (size_t)m->cap_relocs);
+    }
+    r = &m->relocs[m->nrelocs++];
+    r->at = at;
+    r->next = next;
+    r->sec = sec;
+    r->off = off;
+}
+
+void mcode_line(MCode *m, int sec, long off, long len, const char *text)
+{
+    MLine *l;
+
+    if (m->nlines == m->cap_lines) {
+        m->cap_lines = m->cap_lines ? m->cap_lines * 2 : 128;
+        m->lines = (MLine *)xrealloc(m->lines, sizeof(MLine) * (size_t)m->cap_lines);
+    }
+    l = &m->lines[m->nlines++];
+    l->sec = sec;
+    l->off = off;
+    l->len = len;
+    l->text = xstrdup(text ? text : "");
+}
+
+int mcode_apply_relocs(MCode *m, const long long base[SEC__COUNT])
+{
+    int i;
+    long long v;
+    unsigned char *p;
+    const MReloc *r;
+
+    for (i = 0; i < m->nrelocs; i++) {
+        r = &m->relocs[i];
+        v = (base[r->sec] + r->off) - (base[SEC_TEXT] + r->next);
+        if (v < -2147483648LL || v > 2147483647LL) return -1;
+        p = m->sec[SEC_TEXT].bytes + r->at;
+        p[0] = (unsigned char)(v & 0xff);
+        p[1] = (unsigned char)((v >> 8) & 0xff);
+        p[2] = (unsigned char)((v >> 16) & 0xff);
+        p[3] = (unsigned char)((v >> 24) & 0xff);
+    }
+    return 0;
+}
+
+/* 1 行分: 番地  バイト列 (最大 10 バイトずつ)  文字 */
+static void listing_line(const MCode *m, const MLine *l, const long long base[SEC__COUNT],
+                         StrBuf *out)
+{
+    long j;
+    long k;
+    const MSection *s;
+    char hex[64];
+    int n;
+
+    if (l->len == 0) {
+        sb_printf(out, "%s\n", l->text);
+        return;
+    }
+    s = &m->sec[l->sec];
+    if (l->sec == SEC_BSS) {
+        sb_printf(out, "%08llx  %-30s  %s\n",
+                  (unsigned long long)(base[l->sec] + l->off), "(0)", l->text);
+        return;
+    }
+    for (j = 0; j < l->len; j += 10) {
+        if (l->sec != SEC_TEXT && j >= 30) {
+            sb_printf(out, "          ... (%ld bytes)\n", l->len);
+            break;
+        }
+        n = 0;
+        hex[0] = '\0';
+        for (k = j; k < l->len && k < j + 10; k++)
+            n += snprintf(hex + n, sizeof(hex) - (size_t)n, "%02x ", s->bytes[l->off + k]);
+        if (j == 0)
+            sb_printf(out, "%08llx  %-30s  %s\n",
+                      (unsigned long long)(base[l->sec] + l->off), hex, l->text);
+        else
+            sb_printf(out, "%08llx  %s\n",
+                      (unsigned long long)(base[l->sec] + l->off + j), hex);
+    }
+}
+
+/* 1 行分: 番地  バイト列 (10 バイトずつ)  文字。セクションの順に並べる */
+void mcode_listing(const MCode *m, const long long base[SEC__COUNT], StrBuf *out)
+{
+    static const char *const titles[SEC__COUNT] = {
+        "; ==== text (instructions) ====",
+        "; ==== rodata (constants) ====",
+        "; ==== data ====",
+        "; ==== bss (zero-filled data) ===="
+    };
+    int sec;
+    int i;
+    int any;
+
+    for (sec = 0; sec < SEC__COUNT; sec++) {
+        any = 0;
+        for (i = 0; i < m->nlines; i++) {
+            if (m->lines[i].sec != sec) continue;
+            if (!any) {
+                sb_printf(out, "%s%s\n", sec == 0 ? "" : "\n", titles[sec]);
+                any = 1;
+            }
+            listing_line(m, &m->lines[i], base, out);
+        }
+    }
+}

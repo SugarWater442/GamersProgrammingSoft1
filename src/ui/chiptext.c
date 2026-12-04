@@ -167,6 +167,34 @@ void chip_check_text(const Project *p, int code, const char *id, int arg,
         sb_printf(out, tr(key), name ? name : "");
 }
 
+void diag_text(const Project *p, const Diag *d, StrBuf *out)
+{
+    char key[32];
+    const char *a;
+    const Routine *r;
+    int op;
+
+    if (d->routine_id != NULL) {
+        r = project_find_routine(p, d->routine_id);
+        if (d->line >= 0)
+            sb_printf(out, tr("diag.where_line"), r ? r->name : d->routine_id, d->line + 1);
+        else
+            sb_printf(out, tr("diag.where"), r ? r->name : d->routine_id);
+        sb_putc(out, ' ');
+    }
+    if (d->code == DG_CHECK) {
+        chip_check_text(p, d->sub, d->arg, d->opr, out);
+        return;
+    }
+    a = d->arg ? d->arg : "";
+    if (d->code == DG_NOT_YET || d->code == DG_NOT_IN_APP) {
+        op = op_from_keyword(a);
+        if (op >= 0) a = op_display_name(op);
+    }
+    snprintf(key, sizeof(key), "diag.%d", d->code);
+    sb_printf(out, tr(key), a);
+}
+
 const char *op_css_class(int op)
 {
     switch (op) {

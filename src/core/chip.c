@@ -85,8 +85,10 @@ const char *const x86_64_registers[] = {
     "eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp",
     "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d",
     "ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
+    "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w",
     "al", "bl", "cl", "dl", "ah", "bh", "ch", "dh",
     "sil", "dil", "bpl", "spl",
+    "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b",
     "cs", "ds", "es", "fs", "gs", "ss",
     "cr0", "cr2", "cr3", "cr4",
     NULL

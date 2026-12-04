@@ -21,7 +21,13 @@ CORE_SRC = src/core/util.c \
            src/core/chip.c \
            src/core/project.c \
            src/core/projfile.c \
-           src/core/edit.c
+           src/core/edit.c \
+           src/ir/diag.c \
+           src/ir/ir.c \
+           src/backend/mcode.c \
+           src/backend/x86_64/x86_64.c \
+           src/output/image.c \
+           src/output/output.c
 
 UI_SRC   = src/ui/main.c \
            src/ui/mainwin.c \
@@ -32,14 +38,14 @@ UI_SRC   = src/ui/main.c \
            src/ui/editor.c \
            src/ui/panel.c \
            src/ui/picker.c \
-           src/ui/chiptext.c
+           src/ui/chiptext.c src/ui/buildwin.c
 
 CORE_OBJ = $(CORE_SRC:%.c=$(BUILD)/%.o)
 UI_OBJ   = $(UI_SRC:%.c=$(BUILD)/%.o)
 
 .PHONY: all test run clean check-gtk
 
-all: check-gtk $(BUILD)/gps1
+all: check-gtk $(BUILD)/gps1 $(BUILD)/gps1-build
 
 check-gtk:
 	@pkg-config --exists gtk4 || { \
@@ -47,21 +53,44 @@ check-gtk:
 	  echo "GTK 4 not found. See \"Requirements\" in README.md."; exit 1; }
 
 $(BUILD)/gps1: $(CORE_OBJ) $(UI_OBJ)
-	$(CC) -o $@ $^ $(GTK_LIBS)
+	$(CC) $(CFLAGS) -o $@ $^ $(GTK_LIBS)
 
-$(BUILD)/src/core/%.o: src/core/%.c src/core/*.h
+# 画面を使わない部分 (コア・中間表現・バックエンド・出力)
+HEADERS = src/core/*.h src/ir/*.h src/backend/*.h src/backend/x86_64/*.h src/output/*.h
+
+$(BUILD)/src/core/%.o: src/core/%.c $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_WARN) $(CFLAGS) -c -o $@ $<
 
-$(BUILD)/src/ui/%.o: src/ui/%.c src/ui/*.h src/core/*.h
+$(BUILD)/src/ir/%.o: src/ir/%.c $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CORE_WARN) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/src/backend/%.o: src/backend/%.c $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CORE_WARN) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/src/output/%.o: src/output/%.c $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CORE_WARN) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/src/ui/%.o: src/ui/%.c src/ui/*.h $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(WARN) -D_DEFAULT_SOURCE $(CFLAGS) $(GTK_CFLAGS) -c -o $@ $<
 
 $(BUILD)/test_core: tests/test_core.c $(CORE_OBJ)
 	$(CC) $(CORE_WARN) $(CFLAGS) -o $@ $^
 
-test: $(BUILD)/test_core
+$(BUILD)/test_build: tests/test_build.c $(CORE_OBJ)
+	$(CC) $(CORE_WARN) $(CFLAGS) -o $@ $^
+
+# コマンドラインでビルドする道具 (画面なし)
+$(BUILD)/gps1-build: tools/gps1-build.c $(CORE_OBJ)
+	$(CC) $(CORE_WARN) $(CFLAGS) -o $@ $^
+
+test: $(BUILD)/test_core $(BUILD)/test_build
 	./$(BUILD)/test_core .
+	./$(BUILD)/test_build .
 
 run: all
 	./$(BUILD)/gps1

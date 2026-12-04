@@ -16,6 +16,7 @@
 
 #include <gtk/gtk.h>
 #include "../core/project.h"
+#include "../ir/diag.h"
 
 /* 編集画面で何を選んでいるか */
 #define SEL_NONE  0
@@ -47,6 +48,9 @@ typedef struct MainWin {
     GtkWidget *btn_save_as;
     GtkWidget *btn_undo;
     GtkWidget *btn_redo;
+    GtkWidget *btn_build;
+    GtkWidget *btn_run;
+    GtkWidget *btn_output;
     GtkWidget *add_menu;        /* 「＋」ボタン */
     GtkWidget *add_popover_box;
     GtkWidget *sidebar_title;
@@ -81,6 +85,23 @@ typedef struct MainWin {
 
     Chip      *clip;            /* コピーした行 */
     int        nclip;
+
+    /* ビルドの結果 (buildwin.c) */
+    GtkWidget *out_win;         /* 「出力を見る」ウィンドウ (無ければ NULL) */
+    GtkWidget *out_status;
+    GtkWidget *out_list;
+    GtkWidget *out_list_box;
+    GtkWidget *out_run_view;
+    GtkWidget *out_run_box;
+    GtkWidget *out_asm_view;
+    DiagList   out_diags;
+    char      *out_asm;         /* 機械語の一覧 */
+    char      *out_path;        /* できた実行ファイル */
+    char      *out_run_text;    /* プログラムの出力 */
+    char      *out_run_state;   /* 「終了コード 0」など */
+    int        out_run_ok;
+    int        out_running;     /* プログラムを実行中 */
+    void      *run_job;
 
     int        refreshing;      /* 作り直し中は選択の通知を無視する */
     guint      panel_idle;      /* パネルの作り直し待ち */
@@ -119,6 +140,16 @@ void editor_clear_selection(MainWin *w);
 
 /* ---- panel.c ---- */
 void panel_rebuild(MainWin *w);
+
+/* ---- buildwin.c ---- */
+/* ビルドする (保存は済んでいること)。run なら続けて実行する */
+void build_now(MainWin *w, int run);
+/* 「出力を見る」: アセンブリを作り直してウィンドウを出す */
+void mw_view_output(MainWin *w);
+/* 出力ウィンドウを出す (asm_page ならアセンブリのページ) */
+void mw_show_output(MainWin *w, int asm_page);
+/* 閉じるときの片付け */
+void build_cleanup(MainWin *w);
 
 /* ---- picker.c ---- */
 typedef struct PickItem {

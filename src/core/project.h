@@ -128,6 +128,7 @@ typedef struct Project {
     int    mode;          /* MODE_* */
     int    target;        /* TARGET_* */
     char  *next_id;       /* 次に割り当てる識別ID */
+    char  *entry_id;      /* プログラムの始まりのルーチン (NULL なら最初のルーチン) */
 
     Module     **modules;  int nmodules;  int cap_modules;
     StructDef  **structs;  int nstructs;  int cap_structs;

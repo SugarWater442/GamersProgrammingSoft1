@@ -7,10 +7,12 @@
 変数やルーチンは登録式で、一覧から選んで使います。
 
 - 本体: C 言語 / GUI: GTK 4
+- プログラムチップから**機械語を直接作ります**。アセンブラやリンカなど、
+  ほかの言語の道具は使いません
 - 対象: Linux (Windows では WSL2 の上で動かします)
 - ライセンス: MIT
 
-## 今できること (段階 1〜3)
+## 今できること (段階 1〜4)
 
 - やわらかい緑のテーマのウィンドウ、日本語 / English の切り替え (右上)
 - プロジェクトの新規作成 (OS内のソフト用 / OS開発用)、開く、保存 (`.gps1`)
@@ -31,8 +33,34 @@
   選ぶと下のパネルで名前・型・配列の要素数・スコープなどを変えられます
 - 識別ID はいつでも一覧と下のパネルで確認できます
 
+- **ビルドと実行** (段階 4)
+  - 上の「ビルド」(F7) で実行ファイルを作ります。変更があれば先に保存します。
+    x86-64 の機械語と ELF ファイルは、このソフトが自分で作ります (nasm や ld は使いません)
+  - 「実行」(F5) でビルドしてから動かし、プログラムが画面に出した文字と
+    終了コードを「出力を見る」ウィンドウに表示します (10 秒で止まります)
+  - 「出力を見る」で、問題の一覧 (クリックするとその行へ移ります) と、
+    作られた機械語の一覧 (番地・バイト列・命令) を見られます
+  - できたファイルはプロジェクトファイルと同じフォルダの `out/` に入ります
+    - OS内のソフト用: `out/名前` (Linux の実行ファイル、ELF64)
+    - OS開発用: `out/名前.bin` (生のバイナリ。動かすには QEMU などを使います)
+  - ルーチンのパネルの「始まり」にチェックを入れたルーチンからプログラムが始まります
+    (どれにも入れていなければ一覧の最初のルーチン)。一覧には「▶始まり」と出ます
+
 構造体の編集画面はまだありません (サンプルの構造体を表示できます)。
-コード生成 (ELF の出力) は段階 4 で作ります。
+外部ルーチン (libc など) の呼び出しと、ルーチン内データのスタック配置は段階 5 で作ります。
+
+### コード生成で知っておくこと
+
+- `r11` と `r10` はいつも作業用に使うので、値が壊れます。
+  乗算・除算・余りでは `rax` と `rdx`、シフト・ローテートのビット数がデータやレジスタのときは `rcx` も使います
+- 配列・構造体のデータはそのままでは使えません。「アドレス」命令で場所をレジスタに入れ、
+  「間接読み込み」「間接書き込み」で 1 つずつ読み書きします
+- OS開発用の .bin は ORG の番地から、命令・定数・データ・初期値なしのデータ (0 で埋めたもの) の順に並びます。
+  今は 64 ビットの命令だけを作ります (16 ビットのブートセクタ用の命令は段階 6 で加えます)
+- 間接書き込みに数値をそのまま書くと 8 バイト (qword) 書き込みます。
+  1 バイトだけ書くときは `al` などの小さいレジスタを使ってください
+- プログラムは「始まり」のルーチンが終わると、終了コード 0 で終わります。
+  別の終了コードで終わるには `rdi` に値を入れて「システムコール 60」(exit) を使います
 
 ### キー操作
 
@@ -45,6 +73,8 @@
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直す |
 | Ctrl+S / Ctrl+Shift+S | 保存 / 名前を付けて保存 |
 | Ctrl+O | 開く |
+| F7 (Ctrl+B) | ビルド |
+| F5 | ビルドして実行 |
 | Esc | 選択をやめる |
 
 ## 必要なもの
@@ -72,12 +102,11 @@ Ubuntu の画面で:
 
 ```
 sudo apt update
-sudo apt install build-essential pkg-config libgtk-4-dev nasm git fonts-noto-cjk
+sudo apt install build-essential pkg-config libgtk-4-dev git fonts-noto-cjk
 ```
 
-- `build-essential` … C コンパイラ (gcc) と make
+- `build-essential` … C コンパイラ (gcc) と make (このソフト自体を作るために使います)
 - `libgtk-4-dev` … GTK 4 (画面を作るライブラリ)
-- `nasm` … アセンブラ (段階 4 から使います)
 - `fonts-noto-cjk` … 日本語のフォント
 
 ## ビルドと起動
@@ -100,6 +129,29 @@ make run        # ソフトを起動
 
 ウィンドウは Windows の画面にそのまま表示されます (WSLg)。
 
+### Hello World を動かす
+
+```
+./build/gps1 samples/hello.gps1
+```
+
+開いたら上の「実行」を押します (F5 でも同じ)。
+「プログラムの出力」に `Hello, World!` と出れば成功です。
+
+できたプログラムは Ubuntu から直接動かすこともできます:
+
+```
+./samples/out/hello
+```
+
+画面を使わずにビルドする道具もあります:
+
+```
+./build/gps1-build samples/hello.gps1          # out/ に作る
+./build/gps1-build --run samples/hello.gps1    # 作って動かす
+./build/gps1-build --list samples/hello.gps1   # 機械語の一覧を表示するだけ
+```
+
 ### うまくいかないとき
 
 - `GTK 4 が見つかりません` と出る → 「2. ビルドに使う道具を入れる」をもう一度。
@@ -113,11 +165,15 @@ make run        # ソフトを起動
 
 ```
 src/core/    プロジェクトのデータ (識別ID、型、データ・ルーチン、保存/読み込み)
+src/ir/      中間表現 (CPU に依存しない形) とビルド前のチェック、診断
+src/backend/ CPU ごとのコード生成 (x86_64/ … x86-64 の機械語を直接作る)
+src/output/  番地を決めて ELF64 実行ファイル / .bin を書き出す (リンカに当たる部分も自前)
 src/ui/      画面 (GTK 4)、テーマ、言語切り替え
+tools/       gps1-build (画面を使わないビルド)
 data/theme/  見た目 (green.css で色・余白・角丸を調整できます)
 data/locale/ 画面の文字 (ja.txt / en.txt)
 samples/     サンプルのプロジェクト
-tests/       画面なしのテスト
+tests/       画面なしのテスト (test_build は小さなプログラムを作って実際に動かす)
 ```
 
 ## プロジェクトファイル (.gps1)
@@ -142,10 +198,11 @@ from "program chips" (one instruction per line) on screen. It feels close to
 BASIC or assembly. Variables and routines are registered and picked from lists.
 
 - Written in C, GUI with GTK 4
+- Generates machine code directly from program chips; no assembler, linker or other language tools are used
 - Runs on Linux (on Windows, use WSL2)
 - MIT License
 
-## What works now (stages 1 to 3)
+## What works now (stages 1 to 4)
 
 - Soft green window, Japanese / English switch (top right)
 - New project (applications on an OS / OS development), open, save (`.gps1`)
@@ -163,7 +220,22 @@ BASIC or assembly. Variables and routines are registered and picked from lists.
 - Register routines, data and files with the "+" button and edit them in the bottom panel
 - IDs are always visible in the list and the bottom panel
 
-There is no struct editor yet. Code generation (ELF output) comes in stage 4.
+- **Build and run** (stage 4)
+  - "Build" (F7) makes the executable; the project is saved first if changed.
+    The x86-64 machine code and the ELF file are written by this program itself (no nasm / ld)
+  - "Run" (F5) builds, runs the program and shows its output and exit code (stopped after 10 seconds)
+  - "Output" shows the problem list (click to jump to the line) and a machine code listing (address, bytes, instruction)
+  - Files go to `out/` next to the project file: `out/NAME` (ELF64) for applications,
+    `out/NAME.bin` (raw binary) for OS development
+  - The program starts from the routine marked "Start" in its panel (default: the first routine)
+
+There is no struct editor yet. Calling external routines (libc etc.) and stack-allocated
+routine data come in stage 5.
+
+Code generation notes: `r11` and `r10` are always used as scratch registers; `rax`/`rdx`
+are used by multiply/divide/modulo and `rcx` by shifts with a non-constant count.
+Arrays and structs are accessed through "address" + indirect load/store. Storing an
+immediate through a pointer writes 8 bytes; use a small register such as `al` to write one byte.
 
 ## Requirements
 
@@ -173,7 +245,7 @@ On Windows, use **Ubuntu 24.04 on WSL2**.
 2. In Ubuntu:
    ```
    sudo apt update
-   sudo apt install build-essential pkg-config libgtk-4-dev nasm git fonts-noto-cjk
+   sudo apt install build-essential pkg-config libgtk-4-dev git fonts-noto-cjk
    ```
 
 ## Build and run
@@ -187,3 +259,10 @@ make run        # starts the program
 ```
 
 The window appears on the Windows desktop (WSLg).
+
+Hello World: open `samples/hello.gps1` and press "Run" (F5). Or without the GUI:
+
+```
+./build/gps1-build --run samples/hello.gps1
+./samples/out/hello
+```

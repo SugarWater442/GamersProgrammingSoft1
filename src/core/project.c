@@ -165,6 +165,7 @@ void project_free(Project *p)
     free(p->externs);
     free(p->name);
     free(p->next_id);
+    free(p->entry_id);
     free(p);
 }
 
@@ -527,6 +528,7 @@ int project_remove_routine(Project *p, const char *id, char *err, int errsize)
             k++;
         }
     }
+    if (p->entry_id != NULL && strcmp(p->entry_id, id) == 0) str_replace(&p->entry_id, NULL);
     routine_free(r);
     ptr_remove_at((void **)p->routines, &p->nroutines, i);
     p->dirty = 1;
